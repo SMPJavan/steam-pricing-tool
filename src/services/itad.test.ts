@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { updateItem } from "@/db/dynamo";
 import { createTestDb, resetDb, type TestDb } from "@/db/testing";
 import type { ItadPriceEvent } from "@/domain/types";
 import { insertItadEvents, loadSteamSummaries } from "./itad";
@@ -16,11 +17,10 @@ const ev = (timestamp: string, price: number | null): ItadPriceEvent => ({
 });
 
 async function current(id: string, price: number, cut: number) {
-  await t.db.query(
-    `INSERT INTO itad_current (itad_id, country, shop_id, shop_name, price, regular, cut, currency, url, fetched_at)
-     VALUES ($1, 'GB', 61, 'Steam', $2, 60, $3, 'GBP', 'u', now())`,
-    [id, price, cut],
-  );
+  await updateItem(t.db, "itad_steam", `${id}#GB`, {
+    current: { price, regular: 60, cut },
+    currentFetchedAt: new Date().toISOString(),
+  });
 }
 
 describe("loadSteamSummaries lows", () => {

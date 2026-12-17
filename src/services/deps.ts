@@ -1,12 +1,11 @@
 // Composition root for the service layer. Tests call setServiceDeps() with fakes;
 // real source clients are imported lazily so nothing hits the network at import time.
-import type pg from "pg";
 import { config } from "@/config";
-import { getPool } from "@/db/client";
+import { getDb, type Db } from "@/db/dynamo";
 import type { AksApi, ItadApi, SteamApi } from "@/domain/ports";
 
 export interface ServiceDeps {
-  db: pg.Pool;
+  db: Db;
   steam: SteamApi;
   /** null when ITAD_API_KEY is not configured: Steam prices are then unavailable. */
   itad: ItadApi | null;
@@ -31,7 +30,7 @@ async function createDefaultDeps(): Promise<ServiceDeps> {
     import("@/sources/itad"),
   ]);
   return {
-    db: getPool(),
+    db: getDb(),
     steam: createSteamApi({ apiKey: config.steamApiKey }),
     itad: config.itadApiKey ? createItadApi({ apiKey: config.itadApiKey }) : null,
     now: () => new Date(),

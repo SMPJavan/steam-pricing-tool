@@ -1,19 +1,20 @@
 // Job handlers: plain functions of (deps, payload) so they can run in the worker,
 // the sync CLI, or a future Lambda.
-import type pg from "pg";
-import { withTx } from "@/db/client";
+import { gzipSync } from "node:zlib";
+import { batchDelete, getItem, gz, putItem, ungz, type Db, type Item } from "@/db/dynamo";
 import type { AksApi } from "@/domain/ports";
-import type { AksCatalogEntry, AksHistory, AksRecord } from "@/domain/types";
+import { AKS_LOADED_MERCHANT_ID, type AksCatalogEntry, type AksHistory, type AksRecord } from "@/domain/types";
+import { aksKey, aksSteamMerchantId, type AksRecordItem, type StoredAksRecord } from "@/services/aks-records";
 import type { Job, JobKind, JobPayloads } from "./queue";
 
 export interface HandlerDeps {
-  db: pg.Pool;
+  db: Db;
   aks: AksApi;
 }
 
 /**
- * AKS can return several records for the same merchant/edition/region/start; one upsert
- * statement can't touch a row twice. Keep the longest (open > later end), then cheapest.
+ * AKS can return several records for the same merchant/edition/region/start.
+ * Keep the longest (open > later end), then cheapest.
  */
 export function dedupeAksRecords(records: AksRecord[]): AksRecord[] {
   const byKey = new Map<string, AksRecord>();
@@ -31,37 +32,30 @@ export function dedupeCatalog(entries: AksCatalogEntry[]): AksCatalogEntry[] {
   return [...new Map(entries.map((e) => [e.id, e])).values()];
 }
 
-export async function saveAksHistory(db: pg.Pool, h: AksHistory, now = new Date()): Promise<void> {
-  await withTx(db, async (c) => {
-    await c.query(
-      `INSERT INTO aks_meta (aks_id, currency, editions, regions, merchants, fetched_at)
-       VALUES ($1, $2, $3, $4, $5, $6)
-       ON CONFLICT (aks_id, currency) DO UPDATE SET
-         editions = EXCLUDED.editions, regions = EXCLUDED.regions,
-         merchants = EXCLUDED.merchants, fetched_at = EXCLUDED.fetched_at`,
-      [h.aksId, h.currency, JSON.stringify(h.editions), JSON.stringify(h.regions), JSON.stringify(h.merchants), now],
-    );
-    const records = dedupeAksRecords(h.records);
-    const CHUNK = 5000;
-    for (let i = 0; i < records.length; i += CHUNK) {
-      const recs = records.slice(i, i + CHUNK);
-      await c.query(
-        `INSERT INTO aks_records (aks_id, currency, merchant_id, edition_id, region_id, price, start_ts, end_ts)
-         SELECT $1, $2, * FROM unnest($3::int[], $4::text[], $5::text[], $6::numeric[], $7::timestamptz[], $8::timestamptz[])
-         ON CONFLICT (aks_id, currency, merchant_id, edition_id, region_id, start_ts)
-         DO UPDATE SET price = EXCLUDED.price, end_ts = EXCLUDED.end_ts`,
-        [
-          h.aksId,
-          h.currency,
-          recs.map((r) => r.merchantId),
-          recs.map((r) => r.editionId),
-          recs.map((r) => r.regionId),
-          recs.map((r) => r.price),
-          recs.map((r) => r.start),
-          recs.map((r) => r.end),
-        ],
-      );
-    }
+/**
+ * Store one game's AKS history (one item per game and currency). Only the merchants the app reads are kept: Loaded,
+ * and AKS's official Steam merchant (approximate early Steam prices). Records merge into the stored ones by
+ * merchant/edition/region/start, newest fetch winning, so records AKS stops returning are kept.
+ */
+export async function saveAksHistory(db: Db, h: AksHistory, now = new Date()): Promise<void> {
+  const key = aksKey(h.aksId, h.currency);
+  const keep = new Set([AKS_LOADED_MERCHANT_ID, aksSteamMerchantId(h.merchants)].filter((m) => m != null));
+  const prev = await getItem<AksRecordItem>(db, "aks", key);
+  const byKey = new Map<string, StoredAksRecord>();
+  const recKey = (r: StoredAksRecord) => `${r[0]}|${r[1]}|${r[2]}|${Date.parse(r[4])}`;
+  for (const r of ungz<StoredAksRecord[]>(prev?.records, [])) byKey.set(recKey(r), r);
+  for (const r of dedupeAksRecords(h.records.filter((x) => keep.has(x.merchantId)))) {
+    const s: StoredAksRecord = [r.merchantId, r.editionId, r.regionId, r.price, new Date(r.start).toISOString(), r.end && new Date(r.end).toISOString()];
+    byKey.set(recKey(s), s);
+  }
+  const records = [...byKey.values()].sort((a, b) => a[4].localeCompare(b[4]));
+  await putItem(db, "aks", {
+    pk: key,
+    editions: h.editions,
+    regions: h.regions,
+    merchants: h.merchants,
+    fetchedAt: now.toISOString(),
+    records: gz(records),
   });
 }
 
@@ -70,25 +64,35 @@ export async function handleAksHistory(deps: HandlerDeps, p: JobPayloads["aks_hi
   await saveAksHistory(deps.db, history);
 }
 
+/** Largest gzipped catalog chunk (DynamoDB items max out at 400 KB). */
+const MAX_CHUNK_BYTES = 350_000;
+
+/** Split entries into gzipped chunks under MAX_CHUNK_BYTES (halving until each fits). */
+export function catalogChunks(entries: AksCatalogEntry[]): Uint8Array[] {
+  const rows = entries.map((e) => [e.id, e.name]);
+  const pack = (part: unknown[][]): Uint8Array[] => {
+    const bytes = gzipSync(JSON.stringify(part));
+    if (bytes.length <= MAX_CHUNK_BYTES || part.length <= 1) return [bytes];
+    const mid = Math.ceil(part.length / 2);
+    return [...pack(part.slice(0, mid)), ...pack(part.slice(mid))];
+  };
+  return pack(rows);
+}
+
 export async function handleAksCatalogRefresh(deps: HandlerDeps): Promise<void> {
   const entries = dedupeCatalog(await deps.aks.getCatalog());
   if (entries.length === 0) throw new Error("AKS catalog came back empty");
-  await withTx(deps.db, async (c) => {
-    const CHUNK = 20000;
-    for (let i = 0; i < entries.length; i += CHUNK) {
-      const part = entries.slice(i, i + CHUNK);
-      await c.query(
-        `INSERT INTO aks_catalog (id, name) SELECT * FROM unnest($1::int[], $2::text[])
-         ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name`,
-        [part.map((e) => e.id), part.map((e) => e.name)],
-      );
-    }
-    await c.query(
-      `INSERT INTO catalog_meta (id, refreshed_at, entry_count) VALUES (true, now(), $1)
-       ON CONFLICT (id) DO UPDATE SET refreshed_at = now(), entry_count = EXCLUDED.entry_count`,
-      [entries.length],
-    );
+  const chunks = catalogChunks(entries);
+  const prev = await getItem<Item & { chunks: number }>(deps.db, "meta", "catalog");
+  for (const [i, data] of chunks.entries()) await putItem(deps.db, "catalog", { pk: String(i), data });
+  await putItem(deps.db, "meta", {
+    pk: "catalog",
+    refreshedAt: new Date().toISOString(),
+    entryCount: entries.length,
+    chunks: chunks.length,
   });
+  const stale = Array.from({ length: Math.max(0, (prev?.chunks ?? 0) - chunks.length) }, (_, i) => String(chunks.length + i));
+  if (stale.length) await batchDelete(deps.db, "catalog", stale);
 }
 
 export const handlers: { [K in JobKind]: (deps: HandlerDeps, payload: JobPayloads[K]) => Promise<void> } = {

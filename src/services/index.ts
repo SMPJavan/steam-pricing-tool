@@ -5,7 +5,7 @@ import { searchCatalog } from "@/domain/matching";
 import { SourceError } from "@/domain/ports";
 import type { AksCatalogEntry, Region, SteamSearchResult } from "@/domain/types";
 import { config } from "@/config";
-import { scheduleAksHistory, viewedCurrencies } from "./aks";
+import { aksFetchedAt, scheduleAksHistory, viewedCurrencies } from "./aks";
 import { getServiceDeps } from "./deps";
 import { getGameDetailWith } from "./detail";
 import { getCatalogIndex, storeManualMatch } from "./matching";
@@ -68,13 +68,10 @@ export async function setManualMatch(appid: number, aksId: number | null): Promi
   if (!match) return;
   const t = now();
   for (const currency of await viewedCurrencies(db)) {
-    const { rows } = await db.query("SELECT fetched_at FROM aks_meta WHERE aks_id = $1 AND currency = $2", [
-      match.aksId,
-      currency,
-    ]);
+    const fetchedAt = (await aksFetchedAt(db, [match.aksId], currency)).get(match.aksId) ?? null;
     await scheduleAksHistory(
       db,
-      [{ aksId: match.aksId, priority: MANUAL_MATCH_PRIORITY, fetchedAt: rows[0]?.fetched_at ?? null }],
+      [{ aksId: match.aksId, priority: MANUAL_MATCH_PRIORITY, fetchedAt }],
       currency,
       t,
     );

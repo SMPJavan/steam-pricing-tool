@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
+import { scanAll } from "@/db/dynamo";
 import { createTestDb, type TestDb } from "@/db/testing";
 import type { AksApi } from "@/domain/ports";
 import { aksHistoryKey, enqueue } from "@/jobs/queue";
@@ -25,6 +26,6 @@ it("processes jobs (catalog first) and stops on abort", async () => {
   await vi.waitFor(() => expect(calls).toEqual(["catalog", "history:1"]));
   controller.abort();
   await loop;
-  const { rows } = await t.db.query("SELECT status FROM jobs ORDER BY id");
-  expect(rows.map((r) => r.status)).toEqual(["done", "done"]);
+  const jobs = await scanAll(t.db, "jobs");
+  expect(jobs.map((j) => j.status)).toEqual(["done", "done"]);
 });

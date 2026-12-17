@@ -17,7 +17,16 @@ import { resolveMatches } from "./matching";
 import { ensureSteamPrices } from "./steam-prices";
 import type { OverviewResponse, OverviewRow, ResellerStatus, RowState } from "./types";
 import { isStale, sortSourceErrors, steamImages, steamLinks, type SourceErrors } from "./util";
-import { ensureApps, getWishlistState, loadApps, refreshWishlist, WISHLIST_MAX_AGE, type AppRow } from "./wishlist";
+import {
+  ensureApps,
+  getWishlistState,
+  loadApps,
+  loadWishlistItems,
+  markWishlistRegion,
+  refreshWishlist,
+  WISHLIST_MAX_AGE,
+  type AppRow,
+} from "./wishlist";
 
 /** Standard edition if Loaded lists it, else the first edition with Loaded records. */
 export function pickEdition(history: AksHistory, preferred = AKS_STANDARD_EDITION_ID): string {
@@ -90,6 +99,13 @@ export function releaseDatesByItadId(
   return out;
 }
 
+/** ITAD id -> the appids mapped to it (finds our Steam snapshots). */
+export function appidsByItad(itadIds: Map<number, string>): Map<string, number[]> {
+  const out = new Map<string, number[]>();
+  for (const [appid, id] of itadIds) out.set(id, [...(out.get(id) ?? []), appid]);
+  return out;
+}
+
 const historyInFlight = new Set<string>();
 const infoInFlight = new Set<string>();
 const steamPricesInFlight = new Set<string>();
@@ -125,10 +141,8 @@ export async function getOverviewWith(
   }
 
   await markRegionViewed(db, region.currency, now);
-  const { rows: items } = await db.query<{ appid: number; priority: number }>(
-    "SELECT appid, priority FROM wishlist_items WHERE steam_id = $1 AND removed_at IS NULL ORDER BY priority, appid",
-    [steamId],
-  );
+  await markWishlistRegion(db, steamId, region);
+  const items = await loadWishlistItems(db, steamId);
   // Start the refresh only after reading the cached items, so this response is the cached view.
   if (refreshStale) runInBackground(`wishlist ${steamId}`, () => refreshWishlist(deps, steamId));
   const appids = items.map((i) => i.appid);
@@ -163,7 +177,7 @@ export async function getOverviewWith(
     );
   }
   const releaseDates = await withItadReleaseDates(db, releaseDatesByItadId(itadIds, apps));
-  const steam = await loadSteamSummaries(db, ids, region.country, now, releaseDates);
+  const steam = await loadSteamSummaries(db, ids, region.country, now, releaseDates, appidsByItad(itadIds));
 
   // Matching + AKS scheduling.
   const named = [...apps.values()].filter((a): a is typeof a & { name: string } => !!a.name);

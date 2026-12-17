@@ -1,5 +1,5 @@
-import { withTx, type Queryable } from "@/db/client";
-import type { AppInfo, SteamReview } from "@/domain/types";
+import { batchGet, batchPut, date, getItem, iso, putItem, scanAll, updateItem, type Db, type Item } from "@/db/dynamo";
+import type { AppInfo, Region, SteamReview } from "@/domain/types";
 import type { ServiceDeps } from "./deps";
 import { DAY, isStale, type SourceErrors } from "./util";
 
@@ -11,9 +11,25 @@ export interface WishlistState {
   fetchedAt: Date;
 }
 
-export async function getWishlistState(db: Queryable, steamId: string): Promise<WishlistState | null> {
-  const { rows } = await db.query("SELECT status, fetched_at FROM wishlists WHERE steam_id = $1", [steamId]);
-  return rows[0] ? { status: rows[0].status, fetchedAt: rows[0].fetched_at } : null;
+interface StoredItem {
+  appid: number;
+  priority: number;
+  dateAdded: string | null;
+  /** Still tracked, hidden from view. */
+  removedAt: string | null;
+}
+
+/** One item per wishlist: status, items, and the region it was last viewed in (for the daily refresh). */
+interface WishlistRecord extends Item {
+  status: "ok" | "private";
+  fetchedAt: string;
+  items?: StoredItem[];
+  region?: Region;
+}
+
+export async function getWishlistState(db: Db, steamId: string): Promise<WishlistState | null> {
+  const r = await getItem<WishlistRecord>(db, "wishlists", steamId);
+  return r ? { status: r.status, fetchedAt: new Date(r.fetchedAt) } : null;
 }
 
 /** Fetch the wishlist from Steam and sync items (missing items are soft-removed). */
@@ -21,33 +37,61 @@ export async function refreshWishlist(deps: ServiceDeps, steamId: string): Promi
   const items = await deps.steam.getWishlist(steamId);
   const now = deps.now();
   const status = items === "private" ? "private" : "ok";
-  await withTx(deps.db, async (c) => {
-    await c.query(
-      `INSERT INTO wishlists (steam_id, status, fetched_at) VALUES ($1, $2, $3)
-       ON CONFLICT (steam_id) DO UPDATE SET status = EXCLUDED.status, fetched_at = EXCLUDED.fetched_at`,
-      [steamId, status, now],
-    );
-    if (items === "private") return;
-    await c.query(
-      `INSERT INTO wishlist_items (steam_id, appid, priority, date_added, removed_at)
-       SELECT $1, * , NULL::timestamptz FROM unnest($2::int[], $3::int[], $4::timestamptz[])
-       ON CONFLICT (steam_id, appid) DO UPDATE SET
-         priority = EXCLUDED.priority, date_added = EXCLUDED.date_added, removed_at = NULL`,
-      [steamId, items.map((i) => i.appid), items.map((i) => i.priority), items.map((i) => new Date(i.dateAdded * 1000))],
-    );
-    await c.query(
-      `UPDATE wishlist_items SET removed_at = $3
-       WHERE steam_id = $1 AND removed_at IS NULL AND NOT (appid = ANY($2::int[]))`,
-      [steamId, items.map((i) => i.appid), now],
-    );
-  });
+  if (items === "private") {
+    await updateItem(deps.db, "wishlists", steamId, { status, fetchedAt: iso(now) });
+    return { status, fetchedAt: now };
+  }
+  const prev = await getItem<WishlistRecord>(deps.db, "wishlists", steamId);
+  const current = new Set(items.map((i) => i.appid));
+  const merged: StoredItem[] = items.map((i) => ({
+    appid: i.appid,
+    priority: i.priority,
+    dateAdded: new Date(i.dateAdded * 1000).toISOString(),
+    removedAt: null,
+  }));
+  for (const old of prev?.items ?? []) {
+    if (!current.has(old.appid)) merged.push({ ...old, removedAt: old.removedAt ?? iso(now) });
+  }
+  await putItem(deps.db, "wishlists", { ...prev, pk: steamId, status, fetchedAt: iso(now)!, items: merged });
   return { status, fetchedAt: now };
 }
 
-/**
- * Fetch app info for apps never seen, older than a week, or cached before images were stored
- * (capsule_url NULL). Failures keep cached rows.
- */
+/** Wishlisted (not removed) items, by priority. */
+export async function loadWishlistItems(db: Db, steamId: string): Promise<{ appid: number; priority: number }[]> {
+  const r = await getItem<WishlistRecord>(db, "wishlists", steamId);
+  return (r?.items ?? [])
+    .filter((i) => !i.removedAt)
+    .map((i) => ({ appid: i.appid, priority: i.priority }))
+    .sort((a, b) => a.priority - b.priority || a.appid - b.appid);
+}
+
+export async function markWishlistRegion(db: Db, steamId: string, region: Region): Promise<void> {
+  await updateItem(db, "wishlists", steamId, { region });
+}
+
+/** Stored public wishlists with the region they were last viewed in (the daily refresh covers these). */
+export async function wishlistsToRefresh(db: Db): Promise<{ steamId: string; region: Region }[]> {
+  return (await scanAll<WishlistRecord>(db, "wishlists"))
+    .filter((r) => r.status === "ok" && r.region)
+    .map((r) => ({ steamId: r.pk, region: r.region! }));
+}
+
+interface AppRecord extends Item {
+  appid: number;
+  name: string;
+  type: string;
+  isFree: boolean;
+  isReleased: boolean;
+  /** '' = looked up, no assets; absent = not fetched yet (refetched once). */
+  capsuleUrl?: string;
+  headerUrl?: string;
+  review: SteamReview | null;
+  releaseDate: string | null;
+  leftEarlyAccess: boolean;
+  updatedAt: string;
+}
+
+/** Fetch app info for apps never seen, older than a week, or never looked up for images. Failures keep cached rows. */
 export async function ensureApps(
   deps: ServiceDeps,
   appids: number[],
@@ -55,15 +99,11 @@ export async function ensureApps(
   errors?: SourceErrors,
 ): Promise<void> {
   if (!appids.length) return;
-  const { rows } = await deps.db.query<{ appid: number; updated_at: Date; no_images: boolean }>(
-    "SELECT appid, updated_at, capsule_url IS NULL AS no_images FROM apps WHERE appid = ANY($1)",
-    [appids],
-  );
-  const known = new Map(rows.map((r) => [r.appid, r]));
+  const known = await batchGet<AppRecord>(deps.db, "apps", appids.map(String));
   const now = deps.now();
   const todo = appids.filter((id) => {
-    const r = known.get(id);
-    return !r || r.no_images || isStale(r.updated_at, APP_INFO_MAX_AGE, now);
+    const r = known.get(String(id));
+    return !r || r.capsuleUrl == null || isStale(date(r.updatedAt), APP_INFO_MAX_AGE, now);
   });
   if (!todo.length) return;
   let infos: AppInfo[];
@@ -76,43 +116,33 @@ export async function ensureApps(
   }
   await upsertApps(deps.db, infos, now);
   // Cached apps Steam no longer returned: mark images as looked up so they aren't refetched every request.
-  await deps.db.query(
-    "UPDATE apps SET capsule_url = '', header_url = COALESCE(header_url, '') WHERE appid = ANY($1) AND capsule_url IS NULL",
-    [todo],
-  );
+  const returned = new Set(infos.map((a) => a.appid));
+  const missing = todo
+    .map((id) => known.get(String(id)))
+    .filter((r): r is AppRecord => !!r && r.capsuleUrl == null && !returned.has(r.appid));
+  if (missing.length) await batchPut(deps.db, "apps", missing.map((r) => ({ ...r, capsuleUrl: "", headerUrl: r.headerUrl ?? "" })));
 }
 
-export async function upsertApps(db: Queryable, infos: AppInfo[], now: Date): Promise<void> {
-  if (!infos.length) return;
-  await db.query(
-    `INSERT INTO apps (appid, name, type, is_free, is_released, capsule_url, header_url,
-                       review_label, review_pct, review_count, release_date, left_early_access, updated_at)
-     SELECT *, $13::timestamptz
-     FROM unnest($1::int[], $2::text[], $3::text[], $4::bool[], $5::bool[], $6::text[], $7::text[],
-                 $8::text[], $9::int[], $10::int[], $11::date[], $12::bool[])
-     ON CONFLICT (appid) DO UPDATE SET name = EXCLUDED.name, type = EXCLUDED.type,
-       is_free = EXCLUDED.is_free, is_released = EXCLUDED.is_released,
-       capsule_url = EXCLUDED.capsule_url, header_url = EXCLUDED.header_url,
-       review_label = EXCLUDED.review_label, review_pct = EXCLUDED.review_pct,
-       review_count = EXCLUDED.review_count, release_date = EXCLUDED.release_date,
-       left_early_access = EXCLUDED.left_early_access,
-       updated_at = EXCLUDED.updated_at`,
-    [
-      infos.map((a) => a.appid),
-      infos.map((a) => a.name),
-      infos.map((a) => a.type),
-      infos.map((a) => a.isFree),
-      infos.map((a) => a.isReleased),
-      // '' = looked up, no assets (NULL means not fetched yet; see ensureApps).
-      infos.map((a) => a.capsuleUrl ?? ""),
-      infos.map((a) => a.headerUrl ?? ""),
-      infos.map((a) => a.review?.label ?? null),
-      infos.map((a) => a.review?.percent ?? null),
-      infos.map((a) => a.review?.count ?? null),
-      infos.map((a) => a.releaseDate),
-      infos.map((a) => a.leftEarlyAccess),
-      now,
-    ],
+export async function upsertApps(db: Db, infos: AppInfo[], now: Date): Promise<void> {
+  await batchPut(
+    db,
+    "apps",
+    infos.map(
+      (a): AppRecord => ({
+        pk: String(a.appid),
+        appid: a.appid,
+        name: a.name,
+        type: a.type,
+        isFree: a.isFree,
+        isReleased: a.isReleased,
+        capsuleUrl: a.capsuleUrl ?? "",
+        headerUrl: a.headerUrl ?? "",
+        review: a.review,
+        releaseDate: a.releaseDate,
+        leftEarlyAccess: a.leftEarlyAccess,
+        updatedAt: now.toISOString(),
+      }),
+    ),
   );
 }
 
@@ -130,26 +160,21 @@ export interface AppRow {
   review: SteamReview | null;
 }
 
-export async function loadApps(db: Queryable, appids: number[]): Promise<Map<number, AppRow>> {
-  const { rows } = await db.query(
-    `SELECT appid, name, is_free, is_released, to_char(release_date, 'YYYY-MM-DD') AS release_date, left_early_access,
-            capsule_url, header_url, review_label, review_pct, review_count
-     FROM apps WHERE appid = ANY($1)`,
-    [appids],
-  );
+export async function loadApps(db: Db, appids: number[]): Promise<Map<number, AppRow>> {
+  const rows = await batchGet<AppRecord>(db, "apps", appids.map(String));
   return new Map(
-    rows.map((r) => [
+    [...rows.values()].map((r) => [
       r.appid,
       {
         appid: r.appid,
         name: r.name,
-        isFree: r.is_free,
-        isReleased: r.is_released,
-        releaseDate: r.release_date,
-        leftEarlyAccess: r.left_early_access,
-        capsuleUrl: r.capsule_url || null,
-        headerUrl: r.header_url || null,
-        review: r.review_label ? { label: r.review_label, percent: r.review_pct, count: r.review_count } : null,
+        isFree: r.isFree,
+        isReleased: r.isReleased,
+        releaseDate: r.releaseDate ?? null,
+        leftEarlyAccess: r.leftEarlyAccess ?? false,
+        capsuleUrl: r.capsuleUrl || null,
+        headerUrl: r.headerUrl || null,
+        review: r.review ?? null,
       },
     ]),
   );

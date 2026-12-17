@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { getItem, ungz, updateItem } from "@/db/dynamo";
 import { createTestDb, resetDb, type TestDb } from "@/db/testing";
 import type { AksApi } from "@/domain/ports";
 import type { AksHistory } from "@/domain/types";
@@ -32,8 +33,7 @@ describe("queue", () => {
     await claim(t.db);
     await complete(t.db, a.id);
     const b = await enqueue(t.db, hist(1));
-    expect(b.created).toBe(true);
-    expect(b.id).not.toBe(a.id);
+    expect(b).toEqual({ id: a.id, created: true }); // one item per kind+key: the finished job is replaced
   });
 
   it("claims by priority then insertion order, skipping locked rows", async () => {
@@ -60,20 +60,20 @@ describe("queue", () => {
     await claim(t.db);
     expect(await fail(t.db, id, new Error("boom"))).toBe("pending");
     expect(await claim(t.db)).toBeNull(); // backoff: run_after in the future
-    await t.db.query("UPDATE jobs SET run_after = now() WHERE id = $1", [id]);
+    await updateItem(t.db, "jobs", id, { runAfter: new Date().toISOString() });
     const again = await claim(t.db);
     expect(again?.attempts).toBe(2);
     expect(await fail(t.db, id, "boom2")).toBe("failed");
     const states = await jobStates(t.db, "aks_history", [aksHistoryKey(1, "EUR")]);
     expect(states.get("1:EUR")?.status).toBe("failed");
-    expect((await t.db.query("SELECT last_error FROM jobs WHERE id = $1", [id])).rows[0].last_error).toBe("boom2");
+    expect((await getItem(t.db, "jobs", id))?.lastError).toBe("boom2");
   });
 
   it("re-claims running jobs with stale locks", async () => {
     const { id } = await enqueue(t.db, hist(1));
     await claim(t.db);
     expect(await claim(t.db)).toBeNull();
-    await t.db.query("UPDATE jobs SET locked_at = now() - interval '1 hour' WHERE id = $1", [id]);
+    await updateItem(t.db, "jobs", id, { lockedAt: new Date(Date.now() - 3_600_000).toISOString() });
     expect((await claim(t.db))?.id).toBe(id);
   });
 });
@@ -95,17 +95,21 @@ describe("runner + handlers", () => {
     getPriceHistory: vi.fn(async () => history),
   });
 
-  it("aks_history upserts records and meta idempotently", async () => {
+  it("aks_history stores records and meta idempotently", async () => {
     const deps = { db: t.db, aks: aks() };
     for (let i = 0; i < 2; i++) {
       await enqueue(t.db, hist(42));
       expect((await processNextJob(deps))?.ok).toBe(true);
     }
-    const recs = await t.db.query("SELECT price, end_ts FROM aks_records ORDER BY start_ts");
-    expect(recs.rows.map((r) => r.price)).toEqual([10.5, 9.99]);
-    expect(recs.rows[1].end_ts).toBeNull();
-    const meta = await t.db.query("SELECT merchants FROM aks_meta WHERE aks_id = 42 AND currency = 'EUR'");
-    expect(meta.rows[0].merchants["9"].name).toBe("Loaded");
+    const item = await getItem<{ pk: string; records: Uint8Array; merchants: Record<string, { name: string }> }>(
+      t.db,
+      "aks",
+      "42#EUR",
+    );
+    const recs = ungz<[number, string, string, number, string, string | null][]>(item?.records, []);
+    expect(recs.map((r) => r[3])).toEqual([10.5, 9.99]);
+    expect(recs[1]![5]).toBeNull();
+    expect(item?.merchants["9"]?.name).toBe("Loaded");
     expect(await processNextJob(deps)).toBeNull();
   });
 
@@ -115,15 +119,15 @@ describe("runner + handlers", () => {
     await enqueue(t.db, hist(42));
     const res = await processNextJob({ db: t.db, aks: api });
     expect(res).toMatchObject({ ok: false, error: "429" });
-    expect((await t.db.query("SELECT status, attempts FROM jobs")).rows[0]).toEqual({ status: "pending", attempts: 1 });
+    expect(await getItem(t.db, "jobs", res!.job.id)).toMatchObject({ status: "pending", attempts: 1 });
   });
 
   it("catalog refresh loads entries and is enqueued only when stale", async () => {
     expect(await ensureCatalogFresh(t.db)).toBe(true);
     expect((await processNextJob({ db: t.db, aks: aks() }))?.job.kind).toBe("aks_catalog_refresh");
-    expect((await t.db.query("SELECT count(*)::int AS n FROM aks_catalog")).rows[0].n).toBe(2);
+    expect(await getItem(t.db, "meta", "catalog")).toMatchObject({ entryCount: 2, chunks: 1 });
     expect(await ensureCatalogFresh(t.db)).toBe(false);
-    await t.db.query("UPDATE catalog_meta SET refreshed_at = now() - interval '8 days'");
+    await updateItem(t.db, "meta", "catalog", { refreshedAt: new Date(Date.now() - 8 * 86_400_000).toISOString() });
     expect(await ensureCatalogFresh(t.db)).toBe(true);
   });
 });

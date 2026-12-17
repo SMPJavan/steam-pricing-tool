@@ -1,3 +1,4 @@
+import { getItem, type Item } from "@/db/dynamo";
 import { runJob, type HandlerDeps } from "./handlers";
 import { CATALOG_KEY, claim, complete, enqueue, fail, type Job, type JobKind } from "./queue";
 
@@ -21,15 +22,12 @@ export async function processNextJob(deps: HandlerDeps, kinds?: JobKind[]): Prom
   }
 }
 
-const CATALOG_MAX_AGE_DAYS = 7;
+const CATALOG_MAX_AGE_MS = 7 * 86_400_000;
 
 /** Enqueue a catalog refresh when the catalog is missing or older than a week. */
 export async function ensureCatalogFresh(db: HandlerDeps["db"]): Promise<boolean> {
-  const { rows } = await db.query<{ stale: boolean }>(
-    `SELECT coalesce(bool_or(refreshed_at < now() - make_interval(days => $1)), true) AS stale FROM catalog_meta`,
-    [CATALOG_MAX_AGE_DAYS],
-  );
-  if (!rows[0]?.stale) return false;
+  const meta = await getItem<Item & { refreshedAt: string }>(db, "meta", "catalog");
+  if (meta && Date.now() - Date.parse(meta.refreshedAt) <= CATALOG_MAX_AGE_MS) return false;
   await enqueue(db, { kind: "aks_catalog_refresh", key: CATALOG_KEY, payload: {}, priority: -100 });
   return true;
 }

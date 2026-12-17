@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { batchDelete, batchPut, scanAll, updateItem } from "@/db/dynamo";
 import { createTestDb, resetDb, type TestDb } from "@/db/testing";
 import type { AksApi, ItadApi, SteamApi } from "@/domain/ports";
 import type { AksHistory, AppInfo, ItadShopPrice, WishlistItem } from "@/domain/types";
@@ -150,7 +151,10 @@ beforeEach(async () => {
 
 const loadCatalog = () => handleAksCatalogRefresh({ db: t.db, aks });
 const pendingJobs = async () =>
-  (await t.db.query("SELECT kind, key, priority FROM jobs WHERE status = 'pending' ORDER BY priority, id")).rows;
+  (await scanAll<{ pk: string; kind: string; key: string; priority: number; status: string; createdAt: string }>(t.db, "jobs"))
+    .filter((j) => j.status === "pending")
+    .sort((a, b) => a.priority - b.priority || a.createdAt.localeCompare(b.createdAt) || a.pk.localeCompare(b.pk))
+    .map(({ kind, key, priority }) => ({ kind, key, priority }));
 const row = (ov: OverviewResponse, appid: number) => ov.rows.find((r) => r.appid === appid)!;
 
 describe("getOverview", () => {
@@ -209,8 +213,8 @@ describe("getOverview", () => {
     wishlist = [{ appid: 10, priority: 1, dateAdded: 1 }];
     const ov = await svc.getOverview(SID, GB, { refresh: true });
     expect(ov.rows.map((r) => r.appid)).toEqual([10]);
-    const { rows } = await t.db.query("SELECT appid FROM wishlist_items WHERE removed_at IS NOT NULL ORDER BY appid");
-    expect(rows.map((r) => r.appid)).toEqual([20, 30, 40]);
+    const [stored] = await scanAll<{ pk: string; items: { appid: number; removedAt: string | null }[] }>(t.db, "wishlists");
+    expect(stored!.items.filter((i) => i.removedAt).map((i) => i.appid).sort()).toEqual([20, 30, 40]);
   });
 
   it("serves a fresh wishlist from cache and refreshes in background when older than 6h", async () => {
@@ -257,8 +261,8 @@ describe("getOverview", () => {
     expect((await pendingJobs()).map((j) => j.key)).toEqual(["100:GBP", "300:GBP"]);
 
     // A permanently failed job without data -> "error", not retried within 24h.
-    await t.db.query("DELETE FROM aks_meta WHERE aks_id = 300");
-    await t.db.query("UPDATE jobs SET status = 'failed', updated_at = $1 WHERE key = '300:GBP'", [now]);
+    await batchDelete(t.db, "aks", ["300#GBP"]);
+    await updateItem(t.db, "jobs", "aks_history#300:GBP", { status: "failed", updatedAt: now.toISOString() });
     const ov = await svc.getOverview(SID, GB);
     expect(row(ov, 30).resellerStatus).toBe("error");
     expect(ov.sourceErrors).toEqual(["aks"]);
@@ -295,13 +299,15 @@ describe("getOverview", () => {
 
   it("falls back to the legacy capsule URL and fetches images for pre-migration rows once", async () => {
     // Rows cached before images were stored; 50 is no longer returned by Steam.
-    await t.db.query(
-      `INSERT INTO apps (appid, name, type, is_free, is_released, updated_at)
-       VALUES (10, 'Elden Ring', 'game', false, true, $1), (20, 'Dota 2', 'game', true, true, $1),
-              (30, 'Future Game', 'game', false, false, $1), (40, 'Obscure Thing', 'game', false, true, $1),
-              (50, 'Delisted', 'game', false, true, $1)`,
-      [now],
-    );
+    const legacy = (appid: number, name: string, isFree: boolean, isReleased: boolean) =>
+      ({ pk: String(appid), appid, name, type: "game", isFree, isReleased, updatedAt: now.toISOString() });
+    await batchPut(t.db, "apps", [
+      legacy(10, "Elden Ring", false, true),
+      legacy(20, "Dota 2", true, true),
+      legacy(30, "Future Game", false, false),
+      legacy(40, "Obscure Thing", false, true),
+      legacy(50, "Delisted", false, true),
+    ]);
     wishlist = [...(wishlist as WishlistItem[]), { appid: 50, priority: 5, dateAdded: 1_700_000_000 }];
     const ov = await svc.getOverview(SID, GB);
     expect(steam.getAppInfo).toHaveBeenCalledTimes(1);
@@ -328,7 +334,7 @@ describe("matching precedence", () => {
     await svc.setManualMatch(40, 999);
     expect(await pendingJobs()).toContainEqual({ kind: "aks_history", key: "999:GBP", priority: -10 });
 
-    await t.db.query("UPDATE catalog_meta SET refreshed_at = now() + interval '1 hour'"); // force auto re-run
+    await updateItem(t.db, "meta", "catalog", { refreshedAt: new Date(Date.now() + 3_600_000).toISOString() }); // force auto re-run
     clearCatalogCache();
     const ov = await svc.getOverview(SID, GB);
     expect(row(ov, 40).match).toEqual({ aksId: 999, aksName: "Obscure Thing Remastered", confidence: "manual", score: 1 });
@@ -511,7 +517,7 @@ describe("Early Access: ITAD release date", () => {
     });
     try {
       await svc.getOverview(SID, GB); // returns while the info fetch is still pending
-      await vi.waitFor(async () => expect((await t.db.query("SELECT 1 FROM itad_events")).rowCount).toBeGreaterThan(0));
+      await vi.waitFor(async () => expect((await scanAll(t.db, "itad_history")).length).toBeGreaterThan(0));
       const ov = await svc.getOverview(SID, GB);
       expect(row(ov, 10).steam).toMatchObject({ historyFrom: "2026-05-01T00:00:00.000Z", historyPartial: false });
       expect(itad.getGameInfo).toHaveBeenCalledTimes(3); // in-flight guard: no second batch
@@ -571,7 +577,10 @@ describe("Early Access: AKS editions", () => {
 describe("Steam price snapshots", () => {
   const H = 3_600_000;
   const snapshots = async () =>
-    (await t.db.query("SELECT appid, price::float, regular::float, cut FROM steam_prices ORDER BY ts")).rows;
+    (await scanAll<{ pk: string; events: [string, number | null, number | null, number | null][] }>(t.db, "steam_prices"))
+      .flatMap((r) => r.events.map(([ts, price, regular, cut]) => ({ ts, appid: Number(r.pk.split("#")[0]), price, regular, cut })))
+      .sort((a, b) => a.ts.localeCompare(b.ts))
+      .map(({ ts: _ts, ...e }) => e);
 
   it("overview checks Steam prices in the background, storing only changes against ITAD's history", async () => {
     await svc.getOverview(SID, GB);
@@ -725,7 +734,7 @@ describe("getGameDetail state + source errors", () => {
   it("reports AKS in sourceErrors when the reseller job failed without data", async () => {
     await loadCatalog();
     await svc.getGameDetail(10, GB);
-    await t.db.query("UPDATE jobs SET status = 'failed', updated_at = $1 WHERE key = '100:GBP'", [now]);
+    await updateItem(t.db, "jobs", "aks_history#100:GBP", { status: "failed", updatedAt: now.toISOString() });
     expect((await svc.getGameDetail(10, GB)).sourceErrors).toEqual(["aks"]);
   });
 });

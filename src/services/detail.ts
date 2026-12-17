@@ -2,6 +2,7 @@ import { compatibleKeyRegionIds } from "@/domain/regions";
 import { buildResellerSeries, historicalLow, itadEventsToSeries } from "@/domain/series";
 import { ITAD_STEAM_SHOP_ID, type AksHistory, type PriceSeries, type Region, type SeriesEvent } from "@/domain/types";
 import { loadAksHistories, markRegionViewed, scheduleAksHistory } from "./aks";
+import { aksSteamMerchantId } from "./aks-records";
 import type { ServiceDeps } from "./deps";
 import {
   ensureItadCurrent,
@@ -24,9 +25,7 @@ const DETAIL_PRIORITY = -10;
 
 export const aksSearchLink = (name: string) => `https://www.allkeyshop.com/blog/?s=${encodeURIComponent(name)}`;
 
-/** AllKeyShop's id for the official Steam store (varies per game), or null if it doesn't list Steam. */
-export const aksSteamMerchantId = (merchants: AksHistory["merchants"]) =>
-  Object.values(merchants).find((m) => m.name.trim().toLowerCase() === "steam")?.id ?? null;
+export { aksSteamMerchantId };
 
 /**
  * Steam prices from AllKeyShop's official "Steam" merchant (`history` must hold its records), for the period
@@ -89,7 +88,7 @@ export async function getGameDetailWith(
     ];
     series.push(...itadEventsToSeries(events, region));
     const releaseDates = await withItadReleaseDates(db, new Map([[itadId, { date: app?.releaseDate ?? null, leftEarlyAccess: app?.leftEarlyAccess ?? false }]]));
-    const summary = (await loadSteamSummaries(db, [itadId], region.country, now, releaseDates)).get(itadId);
+    const summary = (await loadSteamSummaries(db, [itadId], region.country, now, releaseDates, new Map([[itadId, [appid]]]))).get(itadId);
     steamCurrent = summary?.current ?? null;
     if (summary) steamHistory = { from: summary.historyFrom, partial: summary.historyPartial };
   }

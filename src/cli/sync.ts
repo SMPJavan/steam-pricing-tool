@@ -1,7 +1,6 @@
 // pnpm sync <steam profile> [--country GB]
 // Warms caches for a wishlist: runs the overview, then processes jobs inline until done.
 import { parseArgs } from "node:util";
-import { closePool } from "@/db/client";
 import { resolveRegion } from "@/domain/regions";
 import { countActive } from "@/jobs/queue";
 import { processNextJob } from "@/jobs/runner";
@@ -51,5 +50,4 @@ main()
   })
   .finally(async () => {
     await flushBackground();
-    await closePool();
   });

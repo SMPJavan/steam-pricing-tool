@@ -19,11 +19,7 @@ export const steamImages = (appid: number, app?: { capsuleUrl: string | null; he
   header: app?.headerUrl ?? `${ASSET_BASE}/${appid}/header.jpg`,
 });
 
-export function chunk<T>(xs: T[], size: number): T[][] {
-  const out: T[][] = [];
-  for (let i = 0; i < xs.length; i += size) out.push(xs.slice(i, i + size));
-  return out;
-}
+export { chunk } from "@/lib/chunk";
 
 /** Run `fn` over items with bounded concurrency. */
 export async function mapLimit<T, R>(items: T[], limit: number, fn: (x: T) => Promise<R>): Promise<R[]> {

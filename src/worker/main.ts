@@ -1,4 +1,4 @@
-import { closePool, getPool } from "@/db/client";
+import { getDb } from "@/db/dynamo";
 import { createAksApi } from "@/services/deps";
 import { runWorkerLoop } from "./loop";
 
@@ -10,8 +10,7 @@ for (const sig of ["SIGINT", "SIGTERM"] as const) {
   });
 }
 
-const deps = { db: getPool(), aks: await createAksApi() };
+const deps = { db: getDb(), aks: await createAksApi() };
 console.log("worker started");
 await runWorkerLoop(deps, { signal: controller.signal });
-await closePool();
 console.log("worker stopped");
