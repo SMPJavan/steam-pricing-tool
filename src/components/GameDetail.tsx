@@ -162,7 +162,9 @@ export default function GameDetail({ appid, steamId }: { appid: number; steamId?
                 <th scope="col" className="num">
                   All-time low
                 </th>
-                <th scope="col">Low on</th>
+                <th scope="col" className="wide-only">
+                  Low on
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -178,8 +180,11 @@ export default function GameDetail({ appid, steamId }: { appid: number; steamId?
                     )}
                   </th>
                   <td className="num">{formatPrice(s.events[s.events.length - 1]?.price, s.currency, locale, "Not listed")}</td>
-                  <td className="num">{formatPrice(s.low?.price, s.currency, locale)}</td>
-                  <td>{s.low ? formatDate(s.low.t) : "—"}</td>
+                  <td className="num">
+                    {formatPrice(s.low?.price, s.currency, locale)}
+                    {s.low && <span className="sub narrow-only">{formatDate(s.low.t)}</span>}
+                  </td>
+                  <td className="wide-only">{s.low ? formatDate(s.low.t) : "—"}</td>
                 </tr>
               ))}
             </tbody>

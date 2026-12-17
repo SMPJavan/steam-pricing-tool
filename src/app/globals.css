@@ -177,6 +177,7 @@ table.data th button.sort { border: none; background: none; padding: 0; font-wei
 table.data td.num, table.data th.num { text-align: right; white-space: nowrap; }
 table.data th.num button.sort { margin-left: auto; }
 table.data td .sub { display: block; color: var(--muted); font-size: 0.8rem; }
+table.data td.c-date { white-space: nowrap; }
 table.data tbody tr:hover { background: var(--surface-2); }
 .game-cell { display: flex; align-items: center; gap: 10px; }
 /* Row headers hold game names: wrap them (column headers stay nowrap) and cap the column width. */
@@ -231,3 +232,104 @@ dialog::backdrop { background: rgb(0 0 0 / 0.5); }
 .segmented button:last-child { border-right: none; }
 .segmented button[aria-pressed="true"] { background: var(--accent); color: var(--accent-text); }
 .links { display: flex; gap: 12px; flex-wrap: wrap; padding: 0; margin: 0; list-style: none; }
+
+/* Wishlist filters: always visible on wide screens; on phones they fold behind the Filters toggle. */
+.mobile-controls { display: none; }
+.filters-toggle { display: inline-flex; align-items: center; gap: 6px; }
+.mobile-sort { gap: 4px; flex-wrap: nowrap; }
+.mobile-sort select { max-width: 52vw; }
+
+/* Phones: the wishlist table becomes a list of cards (one per game), and the page scrolls normally. */
+@media (max-width: 760px) {
+  body:has(.fill-viewport) { height: auto; min-height: 100vh; overflow: visible; }
+  .fill-viewport > .table-wrap { overflow: visible; min-height: 0; }
+
+  .mobile-controls { display: flex; }
+  .desktop-only { display: none; }
+  .filters { display: none; }
+  .filters.open {
+    display: block; background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 12px;
+  }
+  .filters fieldset { gap: 8px; }
+  .filters fieldset + fieldset { margin-top: 14px !important; padding-top: 14px !important; border-top: 1px solid var(--border) !important; }
+  /* Toggle filters as chips. */
+  .filters label:has(> input[type="checkbox"]) {
+    border: 1px solid var(--border); border-radius: 999px; padding: 4px 12px 4px 8px; font-size: 0.9rem;
+  }
+  .filters label:has(> input[type="checkbox"]:checked) { border-color: var(--accent); background: var(--surface-2); }
+  .filters label:has(> select) { flex: 1 1 100%; flex-wrap: nowrap; justify-content: space-between; }
+  .filters label:has(> select) select { flex: 1; margin-left: 8px; }
+  .filters .table-search { width: 100%; }
+  .filters select { max-width: 100%; }
+
+  .progress { flex-wrap: wrap; font-size: 0.85rem; }
+  .progress progress { width: 100%; max-width: none; }
+
+  .fill-viewport .table-wrap { border: none; background: none; border-radius: 0; }
+  .fill-viewport table.data, .fill-viewport table.data tbody { display: block; }
+  .fill-viewport table.data thead { display: none; }
+  .fill-viewport table.data tbody tr:hover { background: var(--surface); }
+
+  .fill-viewport table.data tr.game-row {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px;
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 12px; margin-bottom: 10px;
+  }
+  .fill-viewport table.data tr.game-row > * {
+    position: static; padding: 0; border: none; background: none; text-align: left; white-space: normal;
+  }
+  .fill-viewport table.data tr.game-row th[scope="row"] {
+    grid-column: 1 / -1; padding-bottom: 10px; border-bottom: 1px solid var(--border); font-size: 1rem;
+  }
+  .fill-viewport table.data tbody tr:hover th[scope="row"] { background: none; }
+  .fill-viewport .game-cell .capsule { display: block; width: 96px; height: 36px; }
+  .fill-viewport .game-cell > div { max-width: none; min-width: 0; }
+
+  .fill-viewport table.data tr.game-row td::before {
+    content: attr(data-label); display: block; color: var(--muted);
+    font-size: 0.72rem; font-weight: 600; letter-spacing: 0.02em; text-transform: uppercase; margin-bottom: 2px;
+  }
+  .fill-viewport table.data tr.game-row td.c-steam,
+  .fill-viewport table.data tr.game-row td.c-reseller { font-size: 1.05rem; font-weight: 600; }
+  .fill-viewport table.data tr.game-row td.c-steam .badge,
+  .fill-viewport table.data tr.game-row td.c-reseller .badge,
+  .fill-viewport table.data tr.game-row td .sub { font-weight: 500; }
+  /* Review and match share the line under the name, without labels. */
+  .fill-viewport table.data tr.game-row td.c-review::before,
+  .fill-viewport table.data tr.game-row td.c-match::before { display: none; }
+  .fill-viewport table.data tr.game-row td.c-review .sub { display: inline; margin-left: 6px; }
+  /* Same grid cell (row 2, full width): the review on the left, the match badge on the right. */
+  .fill-viewport table.data tr.game-row th[scope="row"] { grid-row: 1; }
+  .fill-viewport table.data tr.game-row td.c-review { grid-row: 2; grid-column: 1 / -1; }
+  .fill-viewport table.data tr.game-row td.c-match { grid-row: 2; grid-column: 1 / -1; justify-self: end; align-self: center; }
+
+  /* Empty-state row ("No games match the filters"). */
+  .fill-viewport table.data tr:not(.game-row) { display: block; }
+  .fill-viewport table.data tr:not(.game-row) td { display: block; border: none; padding: 12px 0; }
+}
+@media (max-width: 760px) {
+  /* Card: name; review | match; Steam | Steam low; Price since | Sale ends; Reseller | Reseller low. */
+  .fill-viewport tr.game-row > :nth-child(1) { order: 0; }
+  .fill-viewport tr.game-row > :nth-child(2) { order: 1; }
+  .fill-viewport tr.game-row > :nth-child(9) { order: 2; }
+  .fill-viewport tr.game-row > :nth-child(3) { order: 3; }
+  .fill-viewport tr.game-row > :nth-child(6) { order: 4; }
+  .fill-viewport tr.game-row > :nth-child(4) { order: 5; }
+  .fill-viewport tr.game-row > :nth-child(5) { order: 6; }
+  .fill-viewport tr.game-row > :nth-child(7) { order: 7; }
+  .fill-viewport tr.game-row > :nth-child(8) { order: 8; }
+
+  /* Title and Refresh on one line, Loaded progress below. */
+  .wishlist-head { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; }
+  .wishlist-head > .row { display: contents; }
+  .wishlist-head .progress { grid-column: 1 / -1; order: 2; }
+}
+
+/* Columns folded into a neighbour on phones (e.g. the game page's "Low on" date goes under the low price). */
+table.data td .sub.narrow-only { display: none; }
+@media (max-width: 600px) {
+  table.data .wide-only { display: none; }
+  table.data td .sub.narrow-only { display: block; }
+  table.data tbody th[scope="row"] { white-space: normal; overflow-wrap: anywhere; }
+}

@@ -139,6 +139,20 @@ interface FilterParams {
   sort: { key: SortKey; dir: SortDir };
 }
 
+/** Sort menu labels (phones, where the column headers are hidden). */
+const SORT_LABELS: Record<SortKey, string> = {
+  priority: "Wishlist order",
+  name: "Name",
+  review: "Reviews",
+  steam: "Steam price",
+  steamSince: "Price since",
+  steamUntil: "Sale ends",
+  steamLow: "Steam low",
+  reseller: "Cheapest reseller",
+  resellerLow: "Reseller low",
+  match: "Match",
+};
+
 const SORT_KEYS: SortKey[] = [
   "priority",
   "name",
@@ -263,6 +277,8 @@ export default function Overview({ steamId, initialQuery = "" }: { steamId: stri
   const [atLow, setAtLow] = useState(initial.atl);
   const [matchLow, setMatchLow] = useState(initial.mlow);
   const [at2yLow, setAt2yLow] = useState(initial.low2y);
+  // Phones: filters fold away behind a toggle (always shown on wider screens, see .filters in globals.css).
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const tableRef = useRef<HTMLDivElement | null>(null);
   const scrollRestored = useRef(false);
 
@@ -373,6 +389,10 @@ export default function Overview({ steamId, initialQuery = "" }: { steamId: stri
   const { done, total } = data.progress;
   const unmatched = data.rows.filter((r) => r.resellerStatus === "unmatched").length;
 
+  const activeFilters = [
+    query.trim(), priceMin, priceMax, minReview, minDiscount, onSale, cheaper, cheaperSteam, beatsBest, atLow, matchLow, at2yLow,
+  ].filter(Boolean).length;
+
   const sortHeader = (k: SortKey, label: string, num = false) => {
     const active = sort.key === k;
     return (
@@ -387,7 +407,7 @@ export default function Overview({ steamId, initialQuery = "" }: { steamId: stri
 
   return (
     <div className="stack fill-viewport">
-      <div className="row" style={{ justifyContent: "space-between" }}>
+      <div className="row wishlist-head" style={{ justifyContent: "space-between" }}>
         <h1 style={{ margin: 0 }}>Wishlist</h1>
         <div className="row">
           <div
@@ -417,6 +437,42 @@ export default function Overview({ steamId, initialQuery = "" }: { steamId: stri
         </p>
       )}
 
+      <div className="row mobile-controls">
+        <button
+          type="button"
+          className="filters-toggle"
+          aria-expanded={filtersOpen}
+          aria-controls="wishlist-filters"
+          onClick={() => setFiltersOpen((o) => !o)}
+        >
+          Filters{activeFilters > 0 && <span className="badge neutral">{activeFilters}</span>}
+          <span aria-hidden="true">{filtersOpen ? " ▴" : " ▾"}</span>
+        </button>
+        <label className="row mobile-sort">
+          <span className="sr-only">Sort by</span>
+          <select value={sort.key} onChange={(e) => setSort({ key: e.target.value as SortKey, dir: sort.dir })}>
+            {SORT_KEYS.map((k) => (
+              <option key={k} value={k}>
+                {SORT_LABELS[k]}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            aria-label={sort.dir === "asc" ? "Ascending; switch to descending" : "Descending; switch to ascending"}
+            onClick={() => setSort({ key: sort.key, dir: sort.dir === "asc" ? "desc" : "asc" })}
+          >
+            {sort.dir === "asc" ? "▲" : "▼"}
+          </button>
+        </label>
+        {activeFilters > 0 && (
+          <span className="muted small">
+            {rows.length} of {data.rows.length}
+          </span>
+        )}
+      </div>
+
+      <div id="wishlist-filters" className={`filters stack${filtersOpen ? " open" : ""}`}>
       <fieldset className="row" style={{ border: "none", padding: 0, margin: 0 }}>
         <legend className="sr-only">Filters</legend>
         <input
@@ -497,12 +553,13 @@ export default function Overview({ steamId, initialQuery = "" }: { steamId: stri
             ))}
           </select>
         </label>
-        {(query.trim() || priceMin || priceMax || minReview || minDiscount || onSale || cheaper || cheaperSteam || beatsBest || atLow || matchLow || at2yLow) && (
-          <span className="muted small">
+        {activeFilters > 0 && (
+          <span className="muted small desktop-only">
             {rows.length} of {data.rows.length} shown
           </span>
         )}
       </fieldset>
+      </div>
 
       <div
         className="table-wrap"
@@ -581,7 +638,7 @@ function Row({
 }) {
   const noData = r.state === "no_data";
   return (
-    <tr>
+    <tr className="game-row">
       <th scope="row" style={{ fontWeight: 500 }}>
         <div className="game-cell">
           <img
@@ -612,22 +669,28 @@ function Row({
           </div>
         </div>
       </th>
-      <td>
+      <td data-label="Reviews" className="c-review">
         <ReviewCell row={r} />
       </td>
-      <td className="num">
+      <td data-label="Steam" className="num c-steam">
         <SteamCell row={r} price={price} />
       </td>
-      <td>{r.state === "priced" && r.steam?.currentSince ? formatDate(r.steam.currentSince) : "—"}</td>
-      <td>{r.state === "priced" && r.steam?.currentUntil ? formatDate(r.steam.currentUntil) : "—"}</td>
-      <td className="num">
+      <td data-label="Price since" className="c-date">
+        {r.state === "priced" && r.steam?.currentSince ? formatDate(r.steam.currentSince) : "—"}
+      </td>
+      <td data-label="Sale ends" className="c-date">
+        {r.state === "priced" && r.steam?.currentUntil ? formatDate(r.steam.currentUntil) : "—"}
+      </td>
+      <td data-label="Steam low" className="num">
         <SteamLowCell row={r} price={price} />
       </td>
-      <td className="num">
+      <td data-label="Cheapest reseller" className="num c-reseller">
         <ResellerCell row={r} price={price} />
       </td>
-      <td className="num">{r.resellerStatus === "ready" ? price(r.reseller?.low) : "—"}</td>
-      <td>
+      <td data-label="Reseller low" className="num">
+        {r.resellerStatus === "ready" ? price(r.reseller?.low) : "—"}
+      </td>
+      <td data-label="Match" className="c-match">
         <MatchCell row={r} onFix={onFix} />
       </td>
     </tr>
