@@ -526,8 +526,8 @@ export default function Overview({ steamId, initialQuery = "" }: { steamId: stri
               {sortHeader("steam", "Steam", true)}
               {sortHeader("steamSince", "Price since")}
               {sortHeader("steamUntil", "Sale ends")}
-              {sortHeader("reseller", "Cheapest reseller", true)}
               {sortHeader("steamLow", "Steam low", true)}
+              {sortHeader("reseller", "Cheapest reseller", true)}
               {sortHeader("resellerLow", "Reseller low", true)}
               {sortHeader("match", "Match")}
             </tr>
@@ -621,10 +621,10 @@ function Row({
       <td>{r.state === "priced" && r.steam?.currentSince ? formatDate(r.steam.currentSince) : "—"}</td>
       <td>{r.state === "priced" && r.steam?.currentUntil ? formatDate(r.steam.currentUntil) : "—"}</td>
       <td className="num">
-        <ResellerCell row={r} price={price} />
+        <SteamLowCell row={r} price={price} />
       </td>
       <td className="num">
-        <SteamLowCell row={r} price={price} />
+        <ResellerCell row={r} price={price} />
       </td>
       <td className="num">{r.resellerStatus === "ready" ? price(r.reseller?.low) : "—"}</td>
       <td>
