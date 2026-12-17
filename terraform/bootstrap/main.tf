@@ -34,14 +34,16 @@ provider "aws" {
 }
 
 locals {
-  account_id  = "568060381530"
-  region      = "eu-west-2"
-  prefix      = "spt"
-  repo        = "SMPJavan/steam-pricing-tool"
-  oidc_host   = "token.actions.githubusercontent.com"
-  state_key   = "steam-pricing-tool/terraform.tfstate"
-  arn_prefix  = "arn:aws"
-  acct_region = "${local.region}:${local.account_id}"
+  account_id = "568060381530"
+  region     = "eu-west-2"
+  prefix     = "spt"
+  repo       = "SMPJavan/steam-pricing-tool"
+  # gh api repos/SMPJavan/steam-pricing-tool/actions/oidc/customization/sub -> sub_claim_prefix
+  repo_immutable = "repo:SMPJavan@10966299/steam-pricing-tool@1498055010"
+  oidc_host      = "token.actions.githubusercontent.com"
+  state_key      = "steam-pricing-tool/terraform.tfstate"
+  arn_prefix     = "arn:aws"
+  acct_region    = "${local.region}:${local.account_id}"
 }
 
 # --- State bucket -------------------------------------------------------------
@@ -102,9 +104,10 @@ locals {
 }
 
 data "aws_iam_policy_document" "github_trust" {
+  # Subjects in both GitHub formats: name-based, and the immutable one (owner/repo ids) this repo's tokens use.
   for_each = {
-    deploy = "repo:${local.repo}:ref:refs/heads/main"
-    plan   = "repo:${local.repo}:pull_request"
+    deploy = ["repo:${local.repo}:ref:refs/heads/main", "${local.repo_immutable}:ref:refs/heads/main"]
+    plan   = ["repo:${local.repo}:pull_request", "${local.repo_immutable}:pull_request"]
   }
 
   statement {
@@ -124,7 +127,7 @@ data "aws_iam_policy_document" "github_trust" {
     condition {
       test     = "StringEquals"
       variable = "${local.oidc_host}:sub"
-      values   = [each.value]
+      values   = each.value
     }
   }
 }
