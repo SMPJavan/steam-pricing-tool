@@ -9,7 +9,8 @@ export async function apiFetch(path: string, init: RequestInit = {}): Promise<Re
   const headers = new Headers(init.headers);
   if (typeof init.body === "string") headers.set("x-amz-content-sha256", await sha256Hex(init.body));
   const res = await fetch(path, { ...init, headers });
-  if (res.status === 401 && !path.startsWith("/api/login")) {
+  // Already on /login (e.g. the header's region lookup): stay put, or every redirect nests another ?next=.
+  if (res.status === 401 && !path.startsWith("/api/login") && window.location.pathname !== "/login") {
     const next = window.location.pathname + window.location.search;
     window.location.href = `/login?next=${encodeURIComponent(next)}`;
     // Never resolves: the page is navigating away.

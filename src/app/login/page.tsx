@@ -3,8 +3,9 @@
 import { useState } from "react";
 import { apiFetch } from "@/lib/api-client";
 
-/** Only same-site paths, so ?next= can't send the viewer elsewhere. */
-const safeNext = (value: string | null) => (value && value.startsWith("/") && !value.startsWith("//") ? value : "/");
+/** Only same-site paths, so ?next= can't send the viewer elsewhere (and never back to /login). */
+const safeNext = (value: string | null) =>
+  value && value.startsWith("/") && !value.startsWith("//") && !value.startsWith("/login") ? value : "/";
 
 export default function LoginPage() {
   const [password, setPassword] = useState("");
