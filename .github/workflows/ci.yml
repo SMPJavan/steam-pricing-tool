@@ -52,7 +52,7 @@ jobs:
         run: pnpm test
 
       - name: CloudFront function test
-        run: node --test terraform/cloudfront/
+        run: node --test terraform/cloudfront/rewrite.test.mjs
 
       - name: Build static site
         run: pnpm build:static
