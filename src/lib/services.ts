@@ -4,7 +4,13 @@ import type * as RealServices from "@/services";
 
 export type Services = Pick<
   typeof RealServices,
-  "resolveProfile" | "getOverview" | "getGameDetail" | "searchAksCatalog" | "setManualMatch" | "getProfileCountry"
+  | "resolveProfile"
+  | "getOverview"
+  | "getGameDetail"
+  | "searchGames"
+  | "searchAksCatalog"
+  | "setManualMatch"
+  | "getProfileCountry"
 >;
 
 export const isMockMode = (): boolean => process.env.MOCK_DATA === "1";

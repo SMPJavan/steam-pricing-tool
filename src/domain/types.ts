@@ -47,6 +47,16 @@ export type SteamPrice =
   | { appid: number; price: number; regular: number; cut: number }
   | { appid: number; price: null; regular: null; cut: null };
 
+/** A Steam store search hit (apps only: games, DLC, software). Prices in major units; null when free/unpriced. */
+export interface SteamSearchResult {
+  appid: number;
+  name: string;
+  imageUrl: string | null;
+  price: number | null;
+  regular: number | null;
+  currency: string | null;
+}
+
 /** Steam's review summary, e.g. "Mostly Positive", 74%. */
 export interface SteamReview {
   label: string;

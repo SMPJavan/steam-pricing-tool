@@ -48,6 +48,16 @@ function inPriceRange(r: OverviewRow, minText: string, maxText: string): boolean
 }
 
 /**
+ * Steam sells it and either beats the reseller or no reseller price exists (not on Loaded / not matched).
+ * Reseller data still loading or failed doesn't count.
+ */
+function cheaperOnSteam(r: OverviewRow): boolean {
+  if (r.state !== "priced" || r.steam?.current == null) return false;
+  if (r.reseller?.current != null) return (r.savingPct ?? 0) < 0;
+  return r.resellerStatus === "ready" || r.resellerStatus === "unmatched";
+}
+
+/**
  * Reseller's current price is below Steam's all-time low. Needs Steam history that covers the game's
  * lifetime (same rule as the all-time-low tag), otherwise the "low" isn't trustworthy.
  */
@@ -265,7 +275,7 @@ export default function Overview({ steamId, initialQuery = "" }: { steamId: stri
       .filter((r) => !minDiscount || bestDiscount(r) >= minDiscount)
       .filter((r) => !onSale || (r.steam?.cut ?? 0) > 0)
       .filter((r) => !cheaper || (r.savingPct ?? 0) > 0)
-      .filter((r) => !cheaperSteam || (r.savingPct ?? 0) < 0)
+      .filter((r) => !cheaperSteam || cheaperOnSteam(r))
       .filter((r) => !beatsBest || beatsSteamBest(r))
       // Low filters match the tags: "2-year low" excludes all-time lows; selecting both shows either.
       .filter((r) => {

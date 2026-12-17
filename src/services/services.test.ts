@@ -113,6 +113,9 @@ beforeEach(async () => {
     getAppInfo: vi.fn(async (ids: number[]) => ids.flatMap((id) => (apps[id] ? [apps[id]!] : []))),
     // Matches ITAD's current Steam price for app 10.
     getPrices: vi.fn(async (ids: number[]) => (ids.includes(10) ? [{ appid: 10, price: 40, regular: 50, cut: 20 }] : [])),
+    searchApps: vi.fn(async (term: string) => [
+      { appid: 99, name: `Result for ${term}`, imageUrl: null, price: 9.99, regular: 9.99, currency: "GBP" },
+    ]),
   };
   itad = {
     lookupGameIds: vi.fn(async (ids: number[]) => new Map(ids.filter((id) => id !== 40).map((id) => [id, `itad-${id}`]))),
@@ -625,6 +628,35 @@ describe("Steam price snapshots", () => {
     expect((await svc.getGameDetail(10, GB)).sourceErrors).toEqual(["steam"]);
     await svc.getGameDetail(10, GB);
     expect(steam.getPrices).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("searchGames", () => {
+  beforeEach(async () => (await import("./search")).clearSearchCache());
+
+  it("searches the region's store, ignoring short queries and normalising whitespace", async () => {
+    expect(await svc.searchGames(" e ", GB)).toEqual([]);
+    expect(steam.searchApps).not.toHaveBeenCalled();
+    const results = await svc.searchGames("  elden   ring ", GB);
+    expect(steam.searchApps).toHaveBeenCalledWith("elden ring", "GB");
+    expect(results.map((r) => r.name)).toEqual(["Result for elden ring"]);
+  });
+
+  it("caches per region and query for 10 minutes", async () => {
+    await svc.searchGames("Elden Ring", GB);
+    await svc.searchGames("elden ring", GB);
+    expect(steam.searchApps).toHaveBeenCalledTimes(1);
+    await svc.searchGames("elden ring", { country: "US", currency: "USD" });
+    expect(steam.searchApps).toHaveBeenCalledTimes(2);
+    now = new Date(now.getTime() + 11 * 60_000);
+    await svc.searchGames("elden ring", GB);
+    expect(steam.searchApps).toHaveBeenCalledTimes(3);
+  });
+
+  it("doesn't cache failures", async () => {
+    vi.mocked(steam.searchApps).mockRejectedValueOnce(new Error("Steam down"));
+    await expect(svc.searchGames("hades", GB)).rejects.toThrow("Steam down");
+    expect(await svc.searchGames("hades", GB)).toHaveLength(1);
   });
 });
 

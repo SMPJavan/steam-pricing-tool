@@ -1,8 +1,9 @@
 import { z } from "zod";
 import { ProfileNotFoundError, SourceError, type SteamApi } from "@/domain/ports";
-import type { AppInfo, AppType, SteamPrice, SteamReview } from "@/domain/types";
+import type { AppInfo, AppType, SteamPrice, SteamReview, SteamSearchResult } from "@/domain/types";
 
 const API = "https://api.steampowered.com";
+const STORE = "https://store.steampowered.com";
 const ITEMS_CHUNK = 100; // GetItems is a GET with input_json; ~300 ids hits 414 URI Too Long
 const ID64 = /^7656119\d{10}$/;
 const VANITY = /^[A-Za-z0-9_-]{2,32}$/;
@@ -24,6 +25,20 @@ const summariesSchema = z.object({
   response: z.object({
     players: z.array(z.object({ steamid: z.string(), loccountrycode: z.string().optional() })),
   }),
+});
+
+const searchSchema = z.object({
+  items: z
+    .array(
+      z.object({
+        type: z.string(),
+        id: z.number(),
+        name: z.string(),
+        tiny_image: z.string().optional(),
+        price: z.object({ currency: z.string(), initial: z.number(), final: z.number() }).optional(),
+      }),
+    )
+    .default([]),
 });
 
 const purchaseOption = z.object({
@@ -121,7 +136,7 @@ export function createSteamApi(cfg: { apiKey: string; fetch?: typeof fetch }): S
     params: Record<string, string>,
     schema: z.ZodType<T, z.ZodTypeDef, unknown>,
   ): Promise<T> {
-    const url = `${API}${path}?${new URLSearchParams(params)}`;
+    const url = `${path.startsWith("https://") ? "" : API}${path}?${new URLSearchParams(params)}`;
     let res: Response;
     try {
       res = await doFetch(url);
@@ -213,6 +228,26 @@ export function createSteamApi(cfg: { apiKey: string; fetch?: typeof fetch }): S
         });
       }
       return out;
+    },
+
+    async searchApps(term, country) {
+      const { items } = await get(
+        `${STORE}/api/storesearch/`,
+        { term, l: "english", cc: country.toUpperCase() },
+        searchSchema,
+      );
+      return items
+        .filter((i) => i.type === "app")
+        .map(
+          (i): SteamSearchResult => ({
+            appid: i.id,
+            name: i.name,
+            imageUrl: i.tiny_image ?? null,
+            price: i.price ? i.price.final / 100 : null,
+            regular: i.price ? i.price.initial / 100 : null,
+            currency: i.price?.currency ?? null,
+          }),
+        );
     },
 
     async getPrices(appids, country) {

@@ -5,6 +5,7 @@ import { DEFAULT_REGION, SUPPORTED_COUNTRIES } from "@/domain/regions";
 import type { Region } from "@/domain/types";
 import { REGION_COOKIE, type RegionSource } from "@/lib/region";
 import { regionForRequest } from "@/lib/request-region";
+import GameSearch from "@/components/GameSearch";
 import RegionSelector from "@/components/RegionSelector";
 import "./globals.css";
 
@@ -42,6 +43,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             <Link href="/" className="brand">
               Steam Pricing Tool
             </Link>
+            <GameSearch />
             <RegionSelector current={region} source={source} supported={supported} />
           </div>
         </header>

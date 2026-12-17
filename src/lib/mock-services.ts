@@ -1,7 +1,7 @@
 // In-memory fake service layer for MOCK_DATA=1 (UI development without Postgres / API keys).
 // Same signatures as src/services/index.ts. Must not import pg or anything that does.
 import { ProfileNotFoundError } from "@/domain/ports";
-import type { AksCatalogEntry, Currency, GameMatch, PriceSeries, Region, SeriesEvent } from "@/domain/types";
+import type { AksCatalogEntry, Currency, GameMatch, PriceSeries, Region, SeriesEvent, SteamSearchResult } from "@/domain/types";
 import type { GameDetailResponse, OverviewResponse, OverviewRow, RowState } from "@/services/types";
 import type { Services } from "./services";
 
@@ -443,10 +443,38 @@ export async function setManualMatch(appid: number, aksId: number | null): Promi
   else manualMatches.set(appid, aksId);
 }
 
+export async function searchGames(query: string, region: Region): Promise<SteamSearchResult[]> {
+  const q = query.trim().toLowerCase();
+  if (q.length < 2) return [];
+  const scale = currencyScale[region.currency];
+  return GAMES.filter((g) => g.name.toLowerCase().includes(q))
+    .slice(0, 10)
+    .map((g) => {
+      const priced = g.state === "priced";
+      const regular = priced ? round99(g.regular * scale) : null;
+      return {
+        appid: g.appid,
+        name: g.name,
+        imageUrl: steamAsset(g.appid, "capsule_231x87.jpg"),
+        price: regular == null ? null : round2(regular * (1 - g.currentCut / 100)),
+        regular,
+        currency: priced ? region.currency : null,
+      };
+    });
+}
+
 export async function getProfileCountry(steamId: string): Promise<string | null> {
   return steamId.endsWith("1") ? "US" : null;
 }
 
 // Compile-time check that the mock matches the real service signatures.
-const _contract: Services = { resolveProfile, getOverview, getGameDetail, searchAksCatalog, setManualMatch, getProfileCountry };
+const _contract: Services = {
+  resolveProfile,
+  getOverview,
+  getGameDetail,
+  searchGames,
+  searchAksCatalog,
+  setManualMatch,
+  getProfileCountry,
+};
 void _contract;

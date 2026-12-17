@@ -183,6 +183,24 @@ describe("getAppInfo", () => {
     ]);
   });
 
+  it("searchApps maps store search apps with prices (free apps have none)", async () => {
+    const f = fakeFetch(() => json(fixture("store-search.json")));
+    const results = await createSteamApi({ apiKey: "", fetch: f.fn }).searchApps("elden ring", "gb");
+    expect(results[0]).toEqual({
+      appid: 1245620,
+      name: "ELDEN RING",
+      imageUrl: expect.stringContaining("/apps/1245620/capsule_231x87.jpg"),
+      price: 49.99,
+      regular: 49.99,
+      currency: "GBP",
+    });
+    expect(results.at(-1)).toMatchObject({ appid: 570, name: "Dota 2", price: null, regular: null, currency: null });
+    const url = f.calls[0]!;
+    expect(url.origin + url.pathname).toBe("https://store.steampowered.com/api/storesearch/");
+    expect(url.searchParams.get("term")).toBe("elden ring");
+    expect(url.searchParams.get("cc")).toBe("GB");
+  });
+
   it("maps the review summary and requests reviews", async () => {
     const f = fakeFetch(() => json(fixture("get-items-reviews.json")));
     const infos = await createSteamApi({ apiKey: "", fetch: f.fn }).getAppInfo([1245620, 3159330], "GB");

@@ -3,13 +3,14 @@
 
 import { searchCatalog } from "@/domain/matching";
 import { SourceError } from "@/domain/ports";
-import type { AksCatalogEntry, Region } from "@/domain/types";
+import type { AksCatalogEntry, Region, SteamSearchResult } from "@/domain/types";
 import { config } from "@/config";
 import { scheduleAksHistory, viewedCurrencies } from "./aks";
 import { getServiceDeps } from "./deps";
 import { getGameDetailWith } from "./detail";
 import { getCatalogIndex, storeManualMatch } from "./matching";
 import { getOverviewWith } from "./overview";
+import { searchGamesWith } from "./search";
 import type { GameDetailResponse, OverviewResponse } from "./types";
 
 export type { GameDetailResponse, OverviewResponse, OverviewRow } from "./types";
@@ -48,6 +49,11 @@ export async function getOverview(
 
 export async function getGameDetail(appid: number, region: Region, editionId?: string): Promise<GameDetailResponse> {
   return getGameDetailWith(await getServiceDeps(), appid, region, editionId);
+}
+
+/** Steam store search (any game, wishlisted or not). Throws SourceError when Steam fails. */
+export async function searchGames(query: string, region: Region): Promise<SteamSearchResult[]> {
+  return searchGamesWith(await getServiceDeps(), query, region);
 }
 
 export async function searchAksCatalog(query: string, limit = 20): Promise<AksCatalogEntry[]> {

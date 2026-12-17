@@ -11,6 +11,7 @@ import type {
   ItadPriceEvent,
   ItadShopPrice,
   SteamPrice,
+  SteamSearchResult,
   WishlistItem,
 } from "./types";
 
@@ -45,6 +46,8 @@ export interface SteamApi {
    * can't be told apart from bundles/editions, are absent.
    */
   getPrices(appids: number[], country: string): Promise<SteamPrice[]>;
+  /** Steam store search (store.steampowered.com/api/storesearch), best matches first. */
+  searchApps(term: string, country: string): Promise<SteamSearchResult[]>;
 }
 
 export interface ItadApi {
