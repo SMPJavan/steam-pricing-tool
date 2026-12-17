@@ -14,7 +14,10 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
-    "db:setup": "tsx src/cli/db-setup.ts"
+    "db:setup": "tsx src/cli/db-setup.ts",
+    "build:static": "STATIC_EXPORT=1 next build",
+    "build:lambda": "tsx scripts/build-lambda.ts",
+    "hash-password": "tsx src/cli/hash-password.ts"
   },
   "dependencies": {
     "@aws-sdk/client-dynamodb": "3.709.0",

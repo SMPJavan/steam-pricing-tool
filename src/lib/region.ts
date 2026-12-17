@@ -7,7 +7,7 @@ import type { Region } from "@/domain/types";
 export const REGION_COOKIE = "region";
 
 /** Headers checked (in order) for an edge/IP-geolocated country. */
-export const IP_COUNTRY_HEADERS = ["cf-ipcountry", "x-vercel-ip-country", "x-country-code"] as const;
+export const IP_COUNTRY_HEADERS = ["cloudfront-viewer-country", "cf-ipcountry", "x-vercel-ip-country", "x-country-code"] as const;
 
 export type RegionSource = "cookie" | "ip" | "profile" | "accept-language" | "default";
 

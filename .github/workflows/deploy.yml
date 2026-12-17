@@ -1,0 +1,138 @@
+name: Deploy
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    env:
+      DYNAMODB_ENDPOINT: http://localhost:8000
+      AWS_REGION: eu-west-2
+      AWS_ACCESS_KEY_ID: local
+      AWS_SECRET_ACCESS_KEY: local
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # Service containers can't override the image command, so -sharedDb needs docker run.
+      - name: Start DynamoDB Local
+        run: |
+          docker run -d --name dynamodb -p 8000:8000 amazon/dynamodb-local:latest \
+            -jar DynamoDBLocal.jar -inMemory -sharedDb
+          for i in $(seq 1 30); do
+            curl -s -o /dev/null http://localhost:8000 && exit 0
+            sleep 1
+          done
+          docker logs dynamodb
+          exit 1
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Test
+        run: pnpm test
+
+      - name: CloudFront function test
+        run: node --test terraform/cloudfront/
+
+      - name: Build static site
+        run: pnpm build:static
+
+      - name: Build Lambda bundles
+        run: pnpm build:lambda
+
+  deploy:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build static site
+        run: pnpm build:static
+
+      - name: Build Lambda bundles
+        run: pnpm build:lambda
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.11.4"
+          terraform_wrapper: false
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Terraform init
+        working-directory: terraform
+        run: terraform init -input=false -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}"
+
+      - name: Terraform apply
+        working-directory: terraform
+        run: terraform apply -auto-approve -input=false -lock-timeout=5m
+
+      - name: Read Terraform outputs
+        id: tf
+        working-directory: terraform
+        run: |
+          echo "bucket=$(terraform output -raw site_bucket)" >> "$GITHUB_OUTPUT"
+          echo "distribution_id=$(terraform output -raw distribution_id)" >> "$GITHUB_OUTPUT"
+          echo "site_url=$(terraform output -raw site_url)" >> "$GITHUB_OUTPUT"
+
+      # Hashed assets first so new HTML never references a chunk that isn't uploaded yet.
+      # .txt RSC payloads go up as text/plain, which Next accepts for `output: export`.
+      - name: Upload site
+        env:
+          BUCKET: ${{ steps.tf.outputs.bucket }}
+        run: |
+          aws s3 sync out/_next/static "s3://$BUCKET/_next/static" --delete \
+            --cache-control "public,max-age=31536000,immutable"
+          aws s3 sync out/ "s3://$BUCKET" --delete --exclude "_next/static/*" \
+            --cache-control "no-cache"
+
+      - name: Invalidate CloudFront
+        run: |
+          aws cloudfront create-invalidation \
+            --distribution-id "${{ steps.tf.outputs.distribution_id }}" --paths "/*"
+          echo "Deployed to ${{ steps.tf.outputs.site_url }}" >> "$GITHUB_STEP_SUMMARY"

@@ -7,6 +7,7 @@ import type { GameDetailResponse } from "@/services/types";
 import { formatDate, formatPrice, localeForRegion } from "@/lib/format";
 import SourceErrorBanner from "./SourceErrorBanner";
 import { readWishlistUrl } from "@/lib/wishlist-url";
+import { apiFetch } from "@/lib/api-client";
 
 const PriceChart = dynamic(() => import("./PriceChart"), {
   ssr: false,
@@ -34,7 +35,7 @@ export default function GameDetail({ appid, steamId }: { appid: number; steamId?
     const params = new URLSearchParams({ appid: String(appid) });
     if (edition) params.set("edition", edition);
     if (steamId) params.set("steamId", steamId);
-    fetch(`/api/game?${params}`, { signal: ctrl.signal, cache: "no-store" })
+    apiFetch(`/api/game?${params}`, { signal: ctrl.signal, cache: "no-store" })
       .then(async (res) => {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         setData((await res.json()) as GameDetailResponse);

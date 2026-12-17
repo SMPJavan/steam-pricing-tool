@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { apiFetch } from "@/lib/api-client";
 
 export default function ResolveForm() {
   const router = useRouter();
@@ -15,7 +16,7 @@ export default function ResolveForm() {
     setBusy(true);
     setError(null);
     try {
-      const res = await fetch("/api/resolve", {
+      const res = await apiFetch("/api/resolve", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ input: input.trim() }),

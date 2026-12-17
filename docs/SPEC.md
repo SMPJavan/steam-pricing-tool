@@ -9,15 +9,15 @@ Historical reseller prices are a must-have.
 ## Scope and deployment
 
 - Personal tool first; built so it could go public later.
-- Runs locally, on demand, via Docker Compose (web + worker + Postgres).
-- Future: move collection to AWS Lambda on an EventBridge schedule with hosted Postgres. Collectors must therefore be plain, side-effect-isolated functions (no reliance on long-lived process state).
+- Runs in AWS (S3 + CloudFront static site, API and worker Lambdas, DynamoDB), behind one password; see terraform/README.md. Locally: Next dev server + `pnpm worker` + DynamoDB Local.
+- Collection runs on demand (page views hand work to the worker Lambda) plus a daily EventBridge Scheduler refresh.
 - No user accounts in v1. Views are shareable URLs: `/u/<steamid64>`.
 
 ## Stack
 
 - TypeScript throughout, pnpm.
 - Next.js (web UI + API routes).
-- Postgres (price time series, caches, job queue).
+- DynamoDB (price histories as coarse per-game items, caches, job queue).
 - Node worker process (job queue consumer).
 - ECharts for charts.
 - Vitest for tests.
@@ -143,7 +143,7 @@ Sortable. Filters: "on sale", "cheaper at reseller".
 ## Loading and jobs
 
 - Overview renders immediately from cache + ITAD (fast, batchable).
-- AllKeyShop work goes through a Postgres-backed job queue (no Redis), processed by the worker with the ≥ 5 s throttle.
+- AllKeyShop work goes through a DynamoDB-backed job queue, processed by the worker with the ≥ 5 s throttle.
 - Jobs ordered by wishlist priority.
 - UI shows live progress ("Loaded data: 37/100") and rows update as jobs complete (polling or SSE).
 - `pnpm sync` CLI warms caches for a given steamid without opening the site.

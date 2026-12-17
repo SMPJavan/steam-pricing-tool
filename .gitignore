@@ -5,3 +5,14 @@ node_modules/
 *.tsbuildinfo
 next-env.d.ts
 .idea/
+
+# Build output
+dist/
+out/
+
+# Terraform (.terraform.lock.hcl is committed)
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log

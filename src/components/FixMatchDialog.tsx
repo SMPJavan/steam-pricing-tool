@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import type { AksCatalogEntry, GameMatch } from "@/domain/types";
+import { apiFetch } from "@/lib/api-client";
 
 interface Props {
   appid: number;
@@ -37,7 +38,7 @@ export default function FixMatchDialog({ appid, name, current, onClose, onSaved 
     const t = setTimeout(async () => {
       setSearching(true);
       try {
-        const res = await fetch(`/api/catalog?q=${encodeURIComponent(q)}`, { signal: ctrl.signal });
+        const res = await apiFetch(`/api/catalog?q=${encodeURIComponent(q)}`, { signal: ctrl.signal });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const json = (await res.json()) as { results: AksCatalogEntry[] };
         setResults(json.results);
@@ -58,7 +59,7 @@ export default function FixMatchDialog({ appid, name, current, onClose, onSaved 
     setSaving(true);
     setError(null);
     try {
-      const res = await fetch("/api/match", {
+      const res = await apiFetch("/api/match", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ appid, aksId }),

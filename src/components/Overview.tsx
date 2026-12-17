@@ -7,6 +7,7 @@ import { formatCut, formatDate, formatPct, formatPrice, localeForRegion } from "
 import FixMatchDialog from "./FixMatchDialog";
 import SourceErrorBanner from "./SourceErrorBanner";
 import { saveWishlistUrl } from "@/lib/wishlist-url";
+import { apiFetch } from "@/lib/api-client";
 
 const POLL_MS = 3000;
 
@@ -257,7 +258,7 @@ export default function Overview({ steamId, initialQuery = "" }: { steamId: stri
       if (timer.current) clearTimeout(timer.current);
       const seq = ++requestSeq.current;
       try {
-        const res = await fetch(`/api/overview?steamId=${steamId}${refresh ? "&refresh=1" : ""}`, { cache: "no-store" });
+        const res = await apiFetch(`/api/overview?steamId=${steamId}${refresh ? "&refresh=1" : ""}`, { cache: "no-store" });
         if (seq !== requestSeq.current) return;
         if (res.status === 404) {
           setError("Steam profile not found.");

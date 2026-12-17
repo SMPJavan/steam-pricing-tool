@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
 import type { Currency, SteamSearchResult } from "@/domain/types";
 import { formatCut, formatPrice } from "@/lib/format";
+import { apiFetch } from "@/lib/api-client";
 
 const MIN_LENGTH = 2;
 const DEBOUNCE_MS = 250;
@@ -49,7 +50,7 @@ export default function GameSearch() {
     setStatus("loading");
     const timer = setTimeout(async () => {
       try {
-        const res = await fetch(`/api/search?${new URLSearchParams({ q: term })}`, { signal: ctrl.signal });
+        const res = await apiFetch(`/api/search?${new URLSearchParams({ q: term })}`, { signal: ctrl.signal });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const body = (await res.json()) as { results: SteamSearchResult[] };
         setResults(body.results);

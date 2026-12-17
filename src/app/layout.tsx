@@ -1,10 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { cookies, headers } from "next/headers";
 import Link from "next/link";
-import { DEFAULT_REGION, SUPPORTED_COUNTRIES } from "@/domain/regions";
-import type { Region } from "@/domain/types";
-import { REGION_COOKIE, type RegionSource } from "@/lib/region";
-import { regionForRequest } from "@/lib/request-region";
 import GameSearch from "@/components/GameSearch";
 import RegionSelector from "@/components/RegionSelector";
 import "./globals.css";
@@ -23,18 +18,7 @@ export const viewport: Viewport = {
   ],
 };
 
-async function currentRegion(): Promise<{ region: Region; source: RegionSource }> {
-  try {
-    const cookieStore = await cookies();
-    return await regionForRequest({ cookie: cookieStore.get(REGION_COOKIE)?.value, headers: await headers() });
-  } catch {
-    return { region: DEFAULT_REGION, source: "default" };
-  }
-}
-
-export default async function RootLayout({ children }: { children: React.ReactNode }) {
-  const { region, source } = await currentRegion();
-  const supported = Object.entries(SUPPORTED_COUNTRIES).map(([country, currency]) => ({ country, currency }));
+export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en">
       <body>
@@ -44,7 +28,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
               Steam Pricing Tool
             </Link>
             <GameSearch />
-            <RegionSelector current={region} source={source} supported={supported} />
+            <RegionSelector />
           </div>
         </header>
         <main>{children}</main>
