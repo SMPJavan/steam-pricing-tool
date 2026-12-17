@@ -121,3 +121,56 @@ export function priceAt(events: SeriesEvent[], at: Date): number | null {
   }
   return price;
 }
+
+export const cents = (x: number) => Math.round(x * 100);
+
+/**
+ * Lowest price before the current one took effect: skips the newest events while they equal `current` (the
+ * current price period), then takes the minimum of the rest. Null when there's no earlier price.
+ */
+export function previousLow(pricesNewestFirst: (number | null)[], current: number | null): number | null {
+  let i = 0;
+  while (i < pricesNewestFirst.length && current != null && pricesNewestFirst[i] != null && cents(pricesNewestFirst[i]!) === cents(current)) i++;
+  let min: number | null = null;
+  for (const p of pricesNewestFirst.slice(i)) if (p != null && (min == null || p < min)) min = p;
+  return min;
+}
+
+export interface LowFlags {
+  /** Cheaper than ever before. */
+  atLow: boolean;
+  /** Equal to the previous all-time low. */
+  matchesLow: boolean;
+  /** At (or below) the lowest price of the last 2 years. */
+  at2yLow: boolean;
+}
+
+const NO_LOWS: LowFlags = { atLow: false, matchesLow: false, at2yLow: false };
+
+/**
+ * Low flags for a series' price at `now`, against the prices before the current price period (the price in
+ * effect at the 2-year window start counts for the 2-year low). Needs an earlier price: a series that has only
+ * ever had one price isn't at a low.
+ */
+export function seriesLowFlags(events: SeriesEvent[], now: Date): LowFlags {
+  const ts = now.getTime();
+  const past = events.filter((e) => Date.parse(e.t) <= ts).sort((a, b) => Date.parse(a.t) - Date.parse(b.t));
+  const current = past.at(-1)?.price ?? null;
+  if (current == null) return NO_LOWS;
+  let k = past.length;
+  while (k > 0 && past[k - 1]!.price != null && cents(past[k - 1]!.price!) === cents(current)) k--;
+  const earlier = past.slice(0, k);
+  const minPrice = (xs: SeriesEvent[]) =>
+    xs.reduce<number | null>((m, e) => (e.price != null && (m == null || e.price < m) ? e.price : m), null);
+  const prev = minPrice(earlier);
+  if (prev == null) return NO_LOWS;
+  const since = ts - 2 * 365.25 * DAY;
+  const startIdx = earlier.findIndex((e) => Date.parse(e.t) >= since);
+  const inWindow = startIdx === -1 ? earlier.slice(-1) : earlier.slice(Math.max(0, startIdx - 1));
+  const prev2y = minPrice(inWindow);
+  return {
+    atLow: cents(current) < cents(prev),
+    matchesLow: cents(current) === cents(prev),
+    at2yLow: prev2y != null && cents(current) <= cents(prev2y),
+  };
+}

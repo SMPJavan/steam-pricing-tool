@@ -41,10 +41,11 @@ export interface AppInfo {
 
 /**
  * Current Steam store price of the game's own package (major units, in the requested country's currency).
- * All null: Steam doesn't sell the app right now (free, unreleased, delisted).
+ * All null: Steam doesn't sell the app right now (free, unreleased, delisted). saleEndsAt (ISO): when the current
+ * discount ends, if Steam says.
  */
 export type SteamPrice =
-  | { appid: number; price: number; regular: number; cut: number }
+  | { appid: number; price: number; regular: number; cut: number; saleEndsAt?: string }
   | { appid: number; price: null; regular: null; cut: null };
 
 /** A Steam store search hit (apps only: games, DLC, software). Prices in major units; null when free/unpriced. */

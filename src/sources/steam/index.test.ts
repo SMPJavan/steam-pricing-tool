@@ -183,6 +183,35 @@ describe("getAppInfo", () => {
     ]);
   });
 
+  it("getPrices reports when the current discount ends (the earliest of stacked discounts)", async () => {
+    const f = fakeFetch(() =>
+      json({
+        response: {
+          store_items: [
+            {
+              id: 1,
+              success: 1,
+              name: "Game",
+              purchase_options: [
+                {
+                  packageid: 11,
+                  purchase_option_name: "Game",
+                  final_price_in_cents: "1299",
+                  original_price_in_cents: "2599",
+                  discount_pct: 50,
+                  active_discounts: [{ discount_end_date: 1797530400 }, { discount_end_date: 1797444000 }],
+                },
+              ],
+            },
+          ],
+        },
+      }),
+    );
+    expect(await createSteamApi({ apiKey: "", fetch: f.fn }).getPrices([1], "GB")).toEqual([
+      { appid: 1, price: 12.99, regular: 25.99, cut: 50, saleEndsAt: new Date(1797444000 * 1000).toISOString() },
+    ]);
+  });
+
   it("searchApps maps store search apps with prices (free apps have none)", async () => {
     const f = fakeFetch(() => json(fixture("store-search.json")));
     const results = await createSteamApi({ apiKey: "", fetch: f.fn }).searchApps("elden ring", "gb");

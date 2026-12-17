@@ -1,6 +1,7 @@
 // In-memory fake service layer for MOCK_DATA=1 (UI development without Postgres / API keys).
 // Same signatures as src/services/index.ts. Must not import pg or anything that does.
 import { ProfileNotFoundError } from "@/domain/ports";
+import { cents, previousLow, seriesLowFlags } from "@/domain/series";
 import type { AksCatalogEntry, Currency, GameMatch, PriceSeries, Region, SeriesEvent, SteamSearchResult } from "@/domain/types";
 import type { GameDetailResponse, OverviewResponse, OverviewRow, RowState } from "@/services/types";
 import type { Services } from "./services";
@@ -291,13 +292,15 @@ function mockSteamPrices(
     .filter((p): p is number => p != null);
   const low2y = window.length ? Math.min(...window) : low;
   const onSale = current != null && (cut ?? 0) > 0;
+  const prev = previousLow(events.map((e) => e.price).reverse(), current);
   return {
     current,
     regular,
     cut,
     low,
     low2y,
-    atLow: !history.partial && onSale && low != null && current <= low,
+    atLow: !history.partial && onSale && (prev == null || cents(current) < cents(prev)),
+    matchesLow: !history.partial && onSale && prev != null && cents(current) === cents(prev),
     at2yLow: onSale && low2y != null && current <= low2y && (!history.from || Date.parse(history.from) <= since + 30 * DAY),
     historyFrom: history.from,
     historyPartial: history.partial,
@@ -351,9 +354,14 @@ export async function getOverview(steamId: string, region: Region, opts?: { refr
 
     const reseller =
       resellerStatus === "ready" && loaded
-        ? { current: lastPrice(loaded.events), shopName: "Loaded", low: loaded.low?.price ?? null }
+        ? {
+            current: lastPrice(loaded.events),
+            shopName: "Loaded",
+            low: loaded.low?.price ?? null,
+            ...seriesLowFlags(loaded.events, new Date(now)),
+          }
         : resellerStatus === "pending"
-          ? { current: null, shopName: null, low: null }
+          ? { current: null, shopName: null, low: null, atLow: false, matchesLow: false, at2yLow: false }
           : null;
 
     const savingPct =
@@ -368,7 +376,7 @@ export async function getOverview(steamId: string, region: Region, opts?: { refr
       state: g.state,
       steam:
         g.state === "free"
-          ? { current: 0, regular: 0, cut: 0, low: 0, low2y: 0, atLow: false, at2yLow: false, historyFrom: null, historyPartial: false }
+          ? { current: 0, regular: 0, cut: 0, low: 0, low2y: 0, atLow: false, matchesLow: false, at2yLow: false, historyFrom: null, historyPartial: false }
           : steamS
             ? mockSteamPrices(steamS.events, steamCurrent, steamRegular, steamCut, steamS.low?.price ?? null, now, steamHistory)
             : null,

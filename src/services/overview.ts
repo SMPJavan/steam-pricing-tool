@@ -1,5 +1,5 @@
 import { compatibleKeyRegionIds } from "@/domain/regions";
-import { buildResellerSeries, priceAt } from "@/domain/series";
+import { buildResellerSeries, priceAt, seriesLowFlags } from "@/domain/series";
 import { AKS_LOADED_MERCHANT_ID, AKS_STANDARD_EDITION_ID, type AksHistory, type Region } from "@/domain/types";
 import { loadAksHistories, markRegionViewed, scheduleAksHistory } from "./aks";
 import { runInBackground } from "./background";
@@ -51,10 +51,15 @@ export function loadedSeries(history: AksHistory, region: Region, editionId: str
   });
 }
 
-/** Loaded's price right now for the default edition, plus its all-time low. */
+/** Loaded's price right now for the default edition, its all-time low, and whether it's at a low now. */
 export function resellerSummary(history: AksHistory, region: Region, now: Date) {
   const series = loadedSeries(history, region, pickEdition(history));
-  return { series, current: priceAt(series.events, now), low: series.low?.price ?? null };
+  return {
+    series,
+    current: priceAt(series.events, now),
+    low: series.low?.price ?? null,
+    ...seriesLowFlags(series.events, now),
+  };
 }
 
 /** Shared by overview rows and the detail page. */
@@ -185,8 +190,8 @@ export async function getOverviewWith(
 
     let reseller: OverviewRow["reseller"] = null;
     if (cached && !app?.isFree) {
-      const { series, current, low } = resellerSummary(cached.history, region, now);
-      if (current != null || low != null) reseller = { current, shopName: series.label, low };
+      const { series, current, low, atLow, matchesLow, at2yLow } = resellerSummary(cached.history, region, now);
+      if (current != null || low != null) reseller = { current, shopName: series.label, low, atLow, matchesLow, at2yLow };
     }
 
     let resellerStatus: ResellerStatus;
@@ -203,6 +208,7 @@ export async function getOverviewWith(
           low: s.low,
           low2y: s.low2y,
           atLow: s.atLow,
+          matchesLow: s.matchesLow,
           at2yLow: s.at2yLow,
           historyFrom: s.historyFrom,
           historyPartial: s.historyPartial,

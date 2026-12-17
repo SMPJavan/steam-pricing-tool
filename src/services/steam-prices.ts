@@ -7,7 +7,8 @@ import { HOUR, isStale, type SourceErrors } from "./util";
 export const STEAM_PRICES_MAX_AGE = 6 * HOUR;
 
 /**
- * Check Steam's current price for apps not checked within STEAM_PRICES_MAX_AGE. A row is stored only when the
+ * Check Steam's current price for apps not checked within STEAM_PRICES_MAX_AGE, or whose discount has ended since
+ * the last check. A row is stored only when the
  * price differs from the merged history's latest price (ITAD's Steam events + our rows), so the history stays a
  * list of change points. Apps Steam doesn't sell right now get a null price; apps getPrices leaves out (unknown)
  * are only marked checked. Failures leave apps unchecked.
@@ -22,12 +23,15 @@ export async function ensureSteamPrices(
   const { db } = deps;
   if (!appids.length) return;
   const now = deps.now();
-  const { rows: checks } = await db.query<{ appid: number; checked_at: Date }>(
-    "SELECT appid, checked_at FROM steam_price_checks WHERE country = $1 AND appid = ANY($2)",
+  const { rows: checks } = await db.query<{ appid: number; checked_at: Date; sale_ends_at: Date | null }>(
+    "SELECT appid, checked_at, sale_ends_at FROM steam_price_checks WHERE country = $1 AND appid = ANY($2)",
     [country, appids],
   );
-  const checked = new Map(checks.map((r) => [r.appid, r.checked_at]));
-  const todo = [...new Set(appids)].filter((id) => isStale(checked.get(id), STEAM_PRICES_MAX_AGE, now));
+  const checked = new Map(checks.map((r) => [r.appid, r]));
+  const todo = [...new Set(appids)].filter((id) => {
+    const c = checked.get(id);
+    return isStale(c?.checked_at, STEAM_PRICES_MAX_AGE, now) || (c?.sale_ends_at != null && c.sale_ends_at <= now);
+  });
   if (!todo.length) return;
 
   let prices;
@@ -76,10 +80,20 @@ export async function ensureSteamPrices(
     );
   }
   await db.query(
-    `INSERT INTO steam_price_checks (appid, country, checked_at, observed)
-     SELECT u.appid, $2, $3, u.observed FROM unnest($1::int[], $4::bool[]) AS u(appid, observed)
-     ON CONFLICT (appid, country) DO UPDATE SET checked_at = EXCLUDED.checked_at, observed = EXCLUDED.observed`,
-    [todo, country, now, todo.map((id) => prices.has(id))],
+    `INSERT INTO steam_price_checks (appid, country, checked_at, observed, sale_ends_at)
+     SELECT u.appid, $2, $3, u.observed, u.ends FROM unnest($1::int[], $4::bool[], $5::timestamptz[]) AS u(appid, observed, ends)
+     ON CONFLICT (appid, country) DO UPDATE
+       SET checked_at = EXCLUDED.checked_at, observed = EXCLUDED.observed, sale_ends_at = EXCLUDED.sale_ends_at`,
+    [
+      todo,
+      country,
+      now,
+      todo.map((id) => prices.has(id)),
+      todo.map((id) => {
+        const p = prices.get(id);
+        return p?.price != null ? (p.saleEndsAt ?? null) : null;
+      }),
+    ],
   );
 }
 

@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { parseHistory } from "@/sources/aks";
 import { compatibleKeyRegionIds } from "./regions";
-import { buildResellerSeries, historicalLow, itadEventsToSeries, priceAt } from "./series";
+import { buildResellerSeries, historicalLow, itadEventsToSeries, previousLow, priceAt, seriesLowFlags } from "./series";
 import type { AksHistory, AksRecord, ItadPriceEvent } from "./types";
 
 const rec = (p: Partial<AksRecord> & Pick<AksRecord, "price" | "start" | "end">): AksRecord => ({
@@ -210,5 +210,57 @@ describe("priceAt", () => {
     expect(priceAt(events, new Date("2026-01-06T00:00:00Z"))).toBeNull();
     expect(priceAt(events, new Date("2027-01-01T00:00:00Z"))).toBe(8);
     expect(priceAt([], new Date())).toBeNull();
+  });
+});
+
+describe("previousLow", () => {
+  it("is the lowest price before the current price period", () => {
+    // newest first: current period at 20 (two events), earlier low 20 => matching
+    expect(previousLow([20, 20, 50, 20, 60], 20)).toBe(20);
+    expect(previousLow([15, 50, 20, 60], 15)).toBe(20); // new low
+    expect(previousLow([30, 50, 20], 30)).toBe(20);
+  });
+
+  it("current price differing from the newest event (ITAD lag): every event is earlier", () => {
+    expect(previousLow([50, 20], 20)).toBe(20);
+  });
+
+  it("ignores nulls (delisted) and compares to the cent", () => {
+    expect(previousLow([19.99, null, 19.990000001, 40], 19.99)).toBe(19.990000001);
+    expect(previousLow([null, 30], 10)).toBe(30);
+  });
+
+  it("is null without earlier prices", () => {
+    expect(previousLow([], 10)).toBeNull();
+    expect(previousLow([10, 10], 10)).toBeNull();
+  });
+});
+
+describe("seriesLowFlags", () => {
+  const now = new Date("2026-12-17T12:00:00Z");
+  const ev = (t: string, price: number | null) => ({ t: `${t}T00:00:00.000Z`, price });
+  const flags = (atLow: boolean, matchesLow: boolean, at2yLow: boolean) => ({ atLow, matchesLow, at2yLow });
+
+  it("new low, matching low, 2-year low, none", () => {
+    expect(seriesLowFlags([ev("2026-01-01", 20), ev("2026-06-01", 30), ev("2026-12-01", 15)], now)).toEqual(flags(true, false, true));
+    expect(seriesLowFlags([ev("2026-01-01", 20), ev("2026-06-01", 30), ev("2026-12-01", 20)], now)).toEqual(flags(false, true, true));
+    // 10 was 3 years ago; the 2-year window opens at 25 (in effect since 2024-01-01) and goes no lower than 22.
+    const old = [ev("2023-06-01", 10), ev("2024-01-01", 25), ev("2026-06-01", 22)];
+    expect(seriesLowFlags([...old, ev("2026-12-01", 22.0)], now)).toEqual(flags(false, false, true)); // ties 2-year low
+    expect(seriesLowFlags([...old, ev("2026-12-01", 24)], now)).toEqual(flags(false, false, false));
+  });
+
+  it("the current price period isn't compared with itself (several events at the same price)", () => {
+    expect(seriesLowFlags([ev("2026-01-01", 30), ev("2026-12-01", 15), ev("2026-12-10", 15)], now)).toEqual(flags(true, false, true));
+  });
+
+  it("no tags with a single price ever, no current price, or only future events", () => {
+    expect(seriesLowFlags([ev("2026-01-01", 15)], now)).toEqual(flags(false, false, false));
+    expect(seriesLowFlags([ev("2026-01-01", 15), ev("2026-12-01", null)], now)).toEqual(flags(false, false, false));
+    expect(seriesLowFlags([ev("2026-01-01", 30), ev("2027-01-01", 5)], now)).toEqual(flags(false, false, false));
+  });
+
+  it("an unlisted gap counts as earlier history, not as a price", () => {
+    expect(seriesLowFlags([ev("2026-01-01", 20), ev("2026-03-01", null), ev("2026-12-01", 20)], now)).toEqual(flags(false, true, true));
   });
 });

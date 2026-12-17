@@ -24,6 +24,7 @@ export interface OverviewRow {
     low2y: number | null;
     /** On sale and at (or below) the all-time / 2-year low; false until history is cached. */
     atLow: boolean;
+    matchesLow: boolean;
     at2yLow: boolean;
     /** First ITAD Steam history event (ISO), null when no history is cached. */
     historyFrom: string | null;
@@ -34,6 +35,10 @@ export interface OverviewRow {
     current: number | null;
     shopName: string | null;
     low: number | null;
+    /** Current price vs the reseller's own history (see seriesLowFlags). */
+    atLow: boolean;
+    matchesLow: boolean;
+    at2yLow: boolean;
   } | null;
   /** (steam.current - reseller.current) / steam.current * 100, or null. */
   savingPct: number | null;

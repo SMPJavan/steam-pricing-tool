@@ -1,5 +1,6 @@
 // ITAD caching: appid -> ITAD id, current prices, price history, game info (release date).
 import type { Queryable } from "@/db/client";
+import { cents, previousLow } from "@/domain/series";
 import { ITAD_STEAM_SHOP_ID, type ItadPriceEvent } from "@/domain/types";
 import type { ServiceDeps } from "./deps";
 import { chunk, DAY, HOUR, isStale, mapLimit, type SourceErrors } from "./util";
@@ -228,10 +229,13 @@ export interface SteamPriceSummary {
   low: number | null;
   low2y: number | null;
   /**
-   * On sale and at (or below) the all-time / 2-year low. False until history is cached, and false when ITAD's
-   * history doesn't reach back to release (all-time) / the window start (2-year), since earlier lows are unknown.
+   * On sale and at a low. `atLow`: cheaper than ever before (a new all-time low). `matchesLow`: equal to the
+   * previous all-time low. `at2yLow`: at (or below) the 2-year low. "Before" = before the current price took
+   * effect. False until history is cached, and false when the history doesn't reach back to release
+   * (all-time, matching) / the window start (2-year), since earlier lows are unknown.
    */
   atLow: boolean;
+  matchesLow: boolean;
   at2yLow: boolean;
   /** First Steam history event (ITAD or our snapshots, ISO), null when no history is cached. */
   historyFrom: string | null;
@@ -268,9 +272,9 @@ export async function loadSteamSummaries(
      )
      SELECT i.id, c.price, c.regular, c.cut, c.fetched_at, l.price AS last_price, l.regular AS last_regular,
             l.cut AS last_cut,
-            (SELECT max(k.checked_at) FROM steam_price_checks k JOIN app_itad a ON a.appid = k.appid
-             WHERE a.itad_id = i.id AND k.country = $2 AND k.observed) AS checked_at,
+            k.checked_at, k.sale_ends_at,
             (SELECT min(e.ts) FROM ev e WHERE e.id = i.id) AS history_from,
+            (SELECT array_agg(e.price ORDER BY e.ts DESC) FROM ev e WHERE e.id = i.id) AS prices_desc,
             (SELECT min(e.price) FROM ev e WHERE e.id = i.id) AS low,
             (SELECT min(p) FROM (
                SELECT e.price AS p FROM ev e WHERE e.id = i.id AND e.ts >= $4
@@ -279,15 +283,27 @@ export async function loadSteamSummaries(
              ) w) AS low2y
      FROM unnest($1::text[]) AS i(id)
      LEFT JOIN itad_current c ON c.itad_id = i.id AND c.country = $2 AND c.shop_id = $3
-     LEFT JOIN LATERAL (SELECT e.price, e.regular, e.cut FROM ev e WHERE e.id = i.id ORDER BY e.ts DESC LIMIT 1) l ON true`,
+     LEFT JOIN LATERAL (SELECT e.price, e.regular, e.cut FROM ev e WHERE e.id = i.id ORDER BY e.ts DESC LIMIT 1) l ON true
+     LEFT JOIN LATERAL (
+       SELECT k.checked_at, k.sale_ends_at FROM steam_price_checks k JOIN app_itad a ON a.appid = k.appid
+       WHERE a.itad_id = i.id AND k.country = $2 AND k.observed ORDER BY k.checked_at DESC LIMIT 1
+     ) k ON true`,
     [ids, country, ITAD_STEAM_SHOP_ID, since],
   );
   for (const r of rows) {
     const checked = r.checked_at as Date | null;
-    if (checked && (!r.fetched_at || checked >= r.fetched_at)) {
+    const ours = checked != null && (!r.fetched_at || checked >= r.fetched_at);
+    if (ours) {
       r.price = r.last_price;
       r.regular = r.last_regular;
       r.cut = r.last_cut;
+    }
+    // The sale Steam reported has ended and nothing newer has been seen yet: back to the regular price.
+    const ends = r.sale_ends_at as Date | null;
+    const asOf = (ours ? checked : r.fetched_at) as Date | null;
+    if (ends && ends <= now && asOf && asOf < ends && r.price != null && (r.cut ?? 0) > 0) {
+      r.price = r.regular;
+      r.cut = 0;
     }
   }
   const out = new Map<string, SteamPriceSummary>();
@@ -298,6 +314,7 @@ export async function loadSteamSummaries(
   for (const r of rows) {
     if (r.price == null && r.low == null) continue;
     const low = minOf(r.low, r.price);
+    const prev = previousLow(r.prices_desc ?? [], r.price);
     const low2y = minOf(r.low2y, r.price);
     const onSale = r.price != null && (r.cut ?? 0) > 0;
     const from = r.history_from as Date | null;
@@ -315,7 +332,8 @@ export async function loadSteamSummaries(
       cut: r.cut,
       low,
       low2y,
-      atLow: coversAllTime && onSale && r.price <= low!,
+      atLow: coversAllTime && onSale && (prev == null || cents(r.price) < cents(prev)),
+      matchesLow: coversAllTime && onSale && prev != null && cents(r.price) === cents(prev),
       at2yLow: covers2y && onSale && r.price <= low2y!,
       historyFrom: from ? from.toISOString() : null,
       historyPartial: from != null && !coversAllTime,

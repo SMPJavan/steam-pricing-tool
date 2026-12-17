@@ -48,6 +48,7 @@ const purchaseOption = z.object({
   final_price_in_cents: z.coerce.number(),
   original_price_in_cents: z.coerce.number().optional(),
   discount_pct: z.number().optional(),
+  active_discounts: z.array(z.object({ discount_end_date: z.number().optional() })).optional(),
 });
 
 const itemsSchema = z.object({
@@ -262,7 +263,11 @@ export function createSteamApi(cfg: { apiKey: string; fetch?: typeof fetch }): S
         const p = basePackage(item.name, options);
         if (!p) continue;
         const regular = p.original_price_in_cents ?? p.final_price_in_cents;
-        out.push({ appid: item.id, price: p.final_price_in_cents / 100, regular: regular / 100, cut: p.discount_pct ?? 0 });
+        const price: SteamPrice = { appid: item.id, price: p.final_price_in_cents / 100, regular: regular / 100, cut: p.discount_pct ?? 0 };
+        // Stacked discounts: the price changes when the first one ends.
+        const ends = (p.active_discounts ?? []).map((d) => d.discount_end_date).filter((d): d is number => !!d);
+        if (ends.length) price.saleEndsAt = new Date(Math.min(...ends) * 1000).toISOString();
+        out.push(price);
       }
       return out;
     },

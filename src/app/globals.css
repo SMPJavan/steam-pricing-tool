@@ -15,6 +15,13 @@
   --bad-bg: #fee2e2;
   --sale: #4d7c0f;
   --sale-bg: #ecfccb;
+  /* Low tags: all-time low uses --good; the rest get their own hues so they're told apart at a glance. */
+  --match: #0f766e;
+  --match-bg: #ccfbf1;
+  --low2y: #1d4ed8;
+  --low2y-bg: #dbeafe;
+  --beats: #7e22ce;
+  --beats-bg: #f3e8ff;
   --radius: 8px;
   color-scheme: light dark;
 }
@@ -37,6 +44,12 @@
     --bad-bg: #3b1616;
     --sale: #a3e635;
     --sale-bg: #263312;
+    --match: #2dd4bf;
+    --match-bg: #0f2e2b;
+    --low2y: #93c5fd;
+    --low2y-bg: #172554;
+    --beats: #d8b4fe;
+    --beats-bg: #2e1065;
   }
 }
 
@@ -132,6 +145,10 @@ button.link:hover:not(:disabled) { background: none; }
 .badge.warn { background: var(--warn-bg); color: var(--warn); }
 .badge.bad { background: var(--bad-bg); color: var(--bad); }
 .badge.neutral { background: var(--surface-2); color: var(--muted); }
+.badge.low-atl { background: var(--good-bg); color: var(--good); }
+.badge.low-match { background: var(--match-bg); color: var(--match); }
+.badge.low-2y { background: var(--low2y-bg); color: var(--low2y); }
+.badge.beats { background: var(--beats-bg); color: var(--beats); }
 .review { font-weight: 500; white-space: nowrap; }
 .review.good { color: var(--good); }
 .review.warn { color: var(--warn); }

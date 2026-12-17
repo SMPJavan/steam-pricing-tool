@@ -19,7 +19,11 @@ vi.mock("@/domain/regions", () => ({
   compatibleKeyRegionIds: (_r: unknown, regions: Record<string, { id: string; name: string }>) =>
     new Set(Object.values(regions).filter((x) => !x.name.includes("RU")).map((x) => x.id)),
 }));
-vi.mock("@/domain/series", () => ({
+vi.mock("@/domain/series", async (importOriginal) => ({
+  // Low arithmetic is real (unit-tested in series.test.ts); only the series builders are stand-ins.
+  cents: (await importOriginal<typeof import("@/domain/series")>()).cents,
+  previousLow: (await importOriginal<typeof import("@/domain/series")>()).previousLow,
+  seriesLowFlags: (await importOriginal<typeof import("@/domain/series")>()).seriesLowFlags,
   buildResellerSeries: (h: AksHistory, o: { merchantId: number; editionIds: Set<string>; compatibleRegionIds: Set<string>; label: string }) => {
     const recs = h.records
       .filter((r) => r.merchantId === o.merchantId && o.editionIds.has(r.editionId) && o.compatibleRegionIds.has(r.regionId))
@@ -185,10 +189,10 @@ describe("getOverview", () => {
       state: "priced",
       review: { label: "Very Positive", percent: 93, count: 843490 },
       steam: {
-        current: 40, regular: 50, cut: 20, low: 20, low2y: 20, atLow: false, at2yLow: false,
+        current: 40, regular: 50, cut: 20, low: 20, low2y: 20, atLow: false, matchesLow: false, at2yLow: false,
         historyFrom: "2025-01-01T00:00:00.000Z", historyPartial: false,
       },
-      reseller: { current: 25, shopName: "Loaded", low: 25 },
+      reseller: { current: 25, shopName: "Loaded", low: 25, atLow: true, matchesLow: false, at2yLow: true }, // was 30
       savingPct: 37.5,
       match: { aksId: 100, aksName: "Elden Ring", confidence: "exact", score: 1 },
       resellerStatus: "ready",
@@ -547,7 +551,7 @@ describe("Early Access: AKS editions", () => {
   it("overview's Loaded low includes Early Access records", async () => {
     await loadCatalog();
     await saveAksHistory(t.db, eaHistory(), now);
-    expect(row(await svc.getOverview(SID, GB), 10).reseller).toEqual({ current: 25, shopName: "Loaded", low: 18 });
+    expect(row(await svc.getOverview(SID, GB), 10).reseller).toEqual({ current: 25, shopName: "Loaded", low: 18, atLow: false, matchesLow: false, at2yLow: false });
   });
 
   it("detail folds Early Access into the default edition; other editions stay exact", async () => {
@@ -604,6 +608,34 @@ describe("Steam price snapshots", () => {
     await flushBackground();
     expect((await snapshots()).at(-1)).toEqual({ appid: 10, price: null, regular: null, cut: null });
     expect(row(await svc.getOverview(SID, GB), 10).steam).toMatchObject({ current: null, low: 15 });
+  });
+
+  it("equal to the previous all-time low is a matching low, not an all-time low", async () => {
+    await svc.getOverview(SID, GB);
+    await flushBackground();
+    now = new Date(now.getTime() + 7 * H);
+    vi.mocked(steam.getPrices).mockResolvedValue([{ appid: 10, price: 20, regular: 50, cut: 60 }]); // ITAD low: 20
+    await svc.getOverview(SID, GB);
+    await flushBackground();
+    expect(row(await svc.getOverview(SID, GB), 10).steam).toMatchObject({
+      current: 20, low: 20, atLow: false, matchesLow: true, at2yLow: true,
+    });
+  });
+
+  it("an ended sale shows the regular price and is rechecked before STEAM_PRICES_MAX_AGE", async () => {
+    const ends = new Date(now.getTime() + 2 * H).toISOString();
+    vi.mocked(steam.getPrices).mockResolvedValue([{ appid: 10, price: 15, regular: 50, cut: 70, saleEndsAt: ends }]);
+    await svc.getOverview(SID, GB);
+    await flushBackground();
+    expect(row(await svc.getOverview(SID, GB), 10).steam).toMatchObject({ current: 15, cut: 70 });
+
+    now = new Date(now.getTime() + 3 * H); // sale over; not yet rechecked: regular price
+    vi.mocked(steam.getPrices).mockResolvedValue([{ appid: 10, price: 50, regular: 50, cut: 0 }]);
+    expect(row(await svc.getOverview(SID, GB), 10).steam).toMatchObject({ current: 50, cut: 0, atLow: false });
+    await flushBackground();
+    expect(steam.getPrices).toHaveBeenCalledTimes(2);
+    expect((await snapshots()).at(-1)).toEqual({ appid: 10, price: 50, regular: 50, cut: 0 });
+    expect(row(await svc.getOverview(SID, GB), 10).steam).toMatchObject({ current: 50, cut: 0 });
   });
 
   it("an app Steam can't price (no clear package) stores nothing and keeps ITAD's current price", async () => {

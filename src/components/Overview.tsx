@@ -51,6 +51,37 @@ function inPriceRange(r: OverviewRow, minText: string, maxText: string): boolean
  * Steam sells it and either beats the reseller or no reseller price exists (not on Loaded / not matched).
  * Reseller data still loading or failed doesn't count.
  */
+type LowKind = "atl" | "match" | "2y";
+type Lows = { atLow: boolean; matchesLow: boolean; at2yLow: boolean } | null | undefined;
+
+/** Which low tag a price gets: one per price, most notable first. */
+function lowKindOf(s: Lows): LowKind | null {
+  return s?.atLow ? "atl" : s?.matchesLow ? "match" : s?.at2yLow ? "2y" : null;
+}
+
+/** The Steam price's low (drives the low filters). */
+const lowKind = (r: OverviewRow) => lowKindOf(r.steam);
+
+const LOW_LABELS: Record<LowKind, string> = { atl: "All-time low", match: "Matching low", "2y": "2-year low" };
+const LOW_CLASSES: Record<LowKind, string> = { atl: "low-atl", match: "low-match", "2y": "low-2y" };
+const LOW_TITLES: Record<LowKind, (where: string) => string> = {
+  atl: (where) => `Cheaper than it has ever been ${where}`,
+  match: (where) => `Same as its previous all-time low ${where}`,
+  "2y": (where) => `Lowest price ${where} in the last 2 years`,
+};
+
+function LowTag({ lows, where }: { lows: Lows; where: string }) {
+  const kind = lowKindOf(lows);
+  if (!kind) return null;
+  return (
+    <span className="sub">
+      <span className={`badge ${LOW_CLASSES[kind]}`} title={LOW_TITLES[kind](where)}>
+        {LOW_LABELS[kind]}
+      </span>
+    </span>
+  );
+}
+
 function cheaperOnSteam(r: OverviewRow): boolean {
   if (r.state !== "priced" || r.steam?.current == null) return false;
   if (r.reseller?.current != null) return (r.savingPct ?? 0) < 0;
@@ -90,13 +121,14 @@ interface FilterParams {
   steamCheaper: boolean;
   beats: boolean;
   atl: boolean;
+  mlow: boolean;
   low2y: boolean;
   sort: { key: SortKey; dir: SortDir };
 }
 
 const SORT_KEYS: SortKey[] = ["priority", "name", "review", "steam", "reseller", "steamLow", "resellerLow", "match"];
 const DEFAULT_SORT = { key: "priority" as SortKey, dir: "asc" as SortDir };
-const FLAGS = ["sale", "cheaper", "steamCheaper", "beats", "atl", "low2y"] as const;
+const FLAGS = ["sale", "cheaper", "steamCheaper", "beats", "atl", "mlow", "low2y"] as const;
 
 function readFilterParams(query: string): FilterParams {
   const p = new URLSearchParams(query);
@@ -205,6 +237,7 @@ export default function Overview({ steamId, initialQuery = "" }: { steamId: stri
   const [minDiscount, setMinDiscount] = useState(initial.disc);
   const [beatsBest, setBeatsBest] = useState(initial.beats);
   const [atLow, setAtLow] = useState(initial.atl);
+  const [matchLow, setMatchLow] = useState(initial.mlow);
   const [at2yLow, setAt2yLow] = useState(initial.low2y);
   const tableRef = useRef<HTMLDivElement | null>(null);
   const scrollRestored = useRef(false);
@@ -212,9 +245,9 @@ export default function Overview({ steamId, initialQuery = "" }: { steamId: stri
   useEffect(() => {
     writeFilterParams(steamId, {
       q: query, pmin: priceMin, pmax: priceMax, rev: minReview, disc: minDiscount, sale: onSale, cheaper,
-      steamCheaper: cheaperSteam, beats: beatsBest, atl: atLow, low2y: at2yLow, sort,
+      steamCheaper: cheaperSteam, beats: beatsBest, atl: atLow, mlow: matchLow, low2y: at2yLow, sort,
     });
-  }, [steamId, query, priceMin, priceMax, minReview, minDiscount, onSale, cheaper, cheaperSteam, beatsBest, atLow, at2yLow, sort]);
+  }, [steamId, query, priceMin, priceMax, minReview, minDiscount, onSale, cheaper, cheaperSteam, beatsBest, atLow, matchLow, at2yLow, sort]);
   const [fixing, setFixing] = useState<OverviewRow | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const requestSeq = useRef(0);
@@ -279,12 +312,12 @@ export default function Overview({ steamId, initialQuery = "" }: { steamId: stri
       .filter((r) => !beatsBest || beatsSteamBest(r))
       // Low filters match the tags: "2-year low" excludes all-time lows; selecting both shows either.
       .filter((r) => {
-        if (!atLow && !at2yLow) return true;
-        const kind = r.steam?.atLow ? "atl" : r.steam?.at2yLow ? "2y" : null;
-        return (atLow && kind === "atl") || (at2yLow && kind === "2y");
+        if (!atLow && !matchLow && !at2yLow) return true;
+        const kind = lowKind(r);
+        return (atLow && kind === "atl") || (matchLow && kind === "match") || (at2yLow && kind === "2y");
       })
       .sort((a, b) => compareRows(a, b, sort.key, sort.dir));
-  }, [data, query, priceMin, priceMax, minReview, minDiscount, onSale, cheaper, cheaperSteam, beatsBest, atLow, at2yLow, sort]);
+  }, [data, query, priceMin, priceMax, minReview, minDiscount, onSale, cheaper, cheaperSteam, beatsBest, atLow, matchLow, at2yLow, sort]);
 
   function toggleSort(key: SortKey) {
     setSort((s) => (s.key === key ? { key, dir: s.dir === "asc" ? "desc" : "asc" } : { key, dir: key === "review" ? "desc" : "asc" }));
@@ -314,6 +347,7 @@ export default function Overview({ steamId, initialQuery = "" }: { steamId: stri
   const locale = localeForRegion(data.region);
   const price = (v: number | null | undefined) => formatPrice(v, currency, locale);
   const { done, total } = data.progress;
+  const unmatched = data.rows.filter((r) => r.resellerStatus === "unmatched").length;
 
   const sortHeader = (k: SortKey, label: string, num = false) => {
     const active = sort.key === k;
@@ -332,9 +366,13 @@ export default function Overview({ steamId, initialQuery = "" }: { steamId: stri
       <div className="row" style={{ justifyContent: "space-between" }}>
         <h1 style={{ margin: 0 }}>Wishlist</h1>
         <div className="row">
-          <div className="progress" aria-live="polite">
+          <div
+            className="progress"
+            aria-live="polite"
+            title="Games whose Loaded price history has been fetched. Excludes free games and games not found in AllKeyShop's catalogue."
+          >
             <label htmlFor="loaded-progress">
-              Loaded data: {done}/{total}
+              Loaded prices: {done} of {total} matched games{unmatched > 0 && <> · {unmatched} not matched</>}
             </label>
             <progress id="loaded-progress" max={Math.max(total, 1)} value={total ? done : 1} />
           </div>
@@ -377,10 +415,13 @@ export default function Overview({ steamId, initialQuery = "" }: { steamId: stri
         <label className="row" style={{ gap: 4 }} title="Cheapest reseller price right now is below Steam's all-time low">
           <input type="checkbox" checked={beatsBest} onChange={(e) => setBeatsBest(e.target.checked)} /> Beats Steam&apos;s best
         </label>
-        <label className="row" style={{ gap: 4 }} title="On sale on Steam at its lowest price ever">
+        <label className="row" style={{ gap: 4 }} title="On sale on Steam and cheaper than it has ever been">
           <input type="checkbox" checked={atLow} onChange={(e) => setAtLow(e.target.checked)} /> All-time low (Steam)
         </label>
-        <label className="row" style={{ gap: 4 }} title="On sale on Steam at its lowest price in the last 2 years (but not an all-time low)">
+        <label className="row" style={{ gap: 4 }} title="On sale on Steam at the same price as its previous all-time low">
+          <input type="checkbox" checked={matchLow} onChange={(e) => setMatchLow(e.target.checked)} /> Matching low (Steam)
+        </label>
+        <label className="row" style={{ gap: 4 }} title="On sale on Steam at its lowest price in the last 2 years (but not an all-time or matching low)">
           <input type="checkbox" checked={at2yLow} onChange={(e) => setAt2yLow(e.target.checked)} /> 2-year low (Steam)
         </label>
       </fieldset>
@@ -432,7 +473,7 @@ export default function Overview({ steamId, initialQuery = "" }: { steamId: stri
             ))}
           </select>
         </label>
-        {(query.trim() || priceMin || priceMax || minReview || minDiscount || onSale || cheaper || cheaperSteam || beatsBest || atLow || at2yLow) && (
+        {(query.trim() || priceMin || priceMax || minReview || minDiscount || onSale || cheaper || cheaperSteam || beatsBest || atLow || matchLow || at2yLow) && (
           <span className="muted small">
             {rows.length} of {data.rows.length} shown
           </span>
@@ -601,15 +642,7 @@ function SteamCell({ row: r, price }: { row: OverviewRow; price: (v: number | nu
           </span>
         </>
       )}
-      {r.steam.atLow ? (
-        <span className="sub">
-          <span className="badge good">All-time low</span>
-        </span>
-      ) : r.steam.at2yLow ? (
-        <span className="sub">
-          <span className="badge good">2-year low</span>
-        </span>
-      ) : null}
+      <LowTag lows={r.steam} where="on Steam" />
     </>
   );
 }
@@ -684,9 +717,10 @@ function ResellerCell({ row: r, price }: { row: OverviewRow; price: (v: number |
         <>
           {price(r.reseller.current)}
           <ResellerDiscount row={r} price={price} />
+          <LowTag lows={r.reseller} where={`at ${r.reseller.shopName ?? "the reseller"}`} />
           {beatsSteamBest(r) && (
             <span className="sub">
-              <span className="badge good" title={`Below Steam's all-time low of ${price(r.steam?.low)}`}>
+              <span className="badge beats" title={`Below Steam's all-time low of ${price(r.steam?.low)}`}>
                 Beats Steam&apos;s best
               </span>
             </span>
