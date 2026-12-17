@@ -9,7 +9,7 @@ for (const name of ["api", "worker"]) {
     outfile: `dist/lambda/${name}/index.mjs`,
     bundle: true,
     platform: "node",
-    target: "node20",
+    target: "node22",
     format: "esm",
     sourcemap: true,
     minify: true,

@@ -126,7 +126,7 @@ resource "aws_lambda_function" "this" {
   function_name    = each.value.name
   role             = aws_iam_role.lambda[each.key].arn
   handler          = "index.handler"
-  runtime          = "nodejs20.x"
+  runtime          = "nodejs22.x"
   architectures    = ["arm64"]
   filename         = data.archive_file.lambda[each.key].output_path
   source_code_hash = data.archive_file.lambda[each.key].output_base64sha256
