@@ -1,0 +1,45 @@
+[
+  {
+    "id": "018d937f-590c-728b-ac35-38bcff85f086",
+    "historyLow": {
+      "all": { "amount": 29.99, "amountInt": 2999, "currency": "EUR" },
+      "y1": { "amount": 29.99, "amountInt": 2999, "currency": "EUR" },
+      "m3": { "amount": 35.99, "amountInt": 3599, "currency": "EUR" }
+    },
+    "deals": [
+      {
+        "shop": { "id": 61, "name": "Steam" },
+        "price": { "amount": 35.99, "amountInt": 3599, "currency": "EUR" },
+        "regular": { "amount": 59.99, "amountInt": 5999, "currency": "EUR" },
+        "cut": 40,
+        "voucher": null,
+        "storeLow": { "amount": 29.99, "amountInt": 2999, "currency": "EUR" },
+        "flag": null,
+        "drm": [{ "id": 61, "name": "Steam" }],
+        "platforms": [{ "id": 1, "name": "Windows" }],
+        "timestamp": "2024-11-28T19:03:12+01:00",
+        "expiry": "2024-12-04T19:00:00+01:00",
+        "url": "https://itad.link/018d937f-590c-728b-ac35-38bcff85f086/"
+      },
+      {
+        "shop": { "id": 16, "name": "Epic Game Store" },
+        "price": { "amount": 59.99, "amountInt": 5999, "currency": "EUR" },
+        "regular": { "amount": 59.99, "amountInt": 5999, "currency": "EUR" },
+        "cut": 0,
+        "voucher": null,
+        "storeLow": null,
+        "flag": null,
+        "drm": [{ "id": 16, "name": "Epic Game Store" }],
+        "platforms": [{ "id": 1, "name": "Windows" }],
+        "timestamp": "2024-05-01T10:00:00+02:00",
+        "expiry": null,
+        "url": "https://itad.link/018d937f-590c-728b-ac35-38bcff85f087/"
+      }
+    ]
+  },
+  {
+    "id": "018dcc3c-5be6-7113-97c8-380547ec6cc3",
+    "historyLow": { "all": null, "y1": null, "m3": null },
+    "deals": []
+  }
+]

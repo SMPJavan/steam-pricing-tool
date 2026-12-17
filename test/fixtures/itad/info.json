@@ -1,0 +1,35 @@
+{
+  "id": "018d9801-129f-71e4-bf23-a69d51c66d4e",
+  "slug": "soulmask",
+  "title": "Soulmask",
+  "type": "game",
+  "mature": false,
+  "earlyAccess": false,
+  "achievements": true,
+  "tradingCards": false,
+  "appid": 2646460,
+  "tags": [
+    "Open World Survival Craft",
+    "Survival",
+    "Base Building",
+    "Open World",
+    "Crafting"
+  ],
+  "releaseDate": "2024-05-30",
+  "developers": [
+    {
+      "id": 59216,
+      "name": "Campfire Studio"
+    }
+  ],
+  "publishers": [
+    {
+      "id": 77199,
+      "name": "Qooland Games"
+    },
+    {
+      "id": 102,
+      "name": "Plug In Digital"
+    }
+  ]
+}

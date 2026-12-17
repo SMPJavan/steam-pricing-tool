@@ -1,0 +1,34 @@
+[
+  {
+    "timestamp": "2024-11-28T19:03:12+01:00",
+    "shop": { "id": 61, "name": "Steam" },
+    "deal": {
+      "price": { "amount": 35.99, "amountInt": 3599, "currency": "EUR" },
+      "regular": { "amount": 59.99, "amountInt": 5999, "currency": "EUR" },
+      "cut": 40
+    }
+  },
+  {
+    "timestamp": "2024-06-20T17:10:44+02:00",
+    "shop": { "id": 35, "name": "GOG" },
+    "deal": null
+  },
+  {
+    "timestamp": "2022-12-27T11:21:08+01:00",
+    "shop": { "id": 37, "name": "Humble Store" },
+    "deal": {
+      "price": { "amount": 41.99, "amountInt": 4199, "currency": "EUR" },
+      "regular": { "amount": 59.99, "amountInt": 5999, "currency": "EUR" },
+      "cut": 30
+    }
+  },
+  {
+    "timestamp": "2022-02-24T23:01:05+01:00",
+    "shop": { "id": 61, "name": "Steam" },
+    "deal": {
+      "price": { "amount": 59.99, "amountInt": 5999, "currency": "EUR" },
+      "regular": { "amount": 59.99, "amountInt": 5999, "currency": "EUR" },
+      "cut": 0
+    }
+  }
+]

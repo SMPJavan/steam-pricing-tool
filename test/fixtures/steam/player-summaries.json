@@ -1,0 +1,21 @@
+{
+  "response": {
+    "players": [
+      {
+        "steamid": "76561197960287930",
+        "communityvisibilitystate": 3,
+        "profilestate": 1,
+        "personaname": "Rabscuttle",
+        "profileurl": "https://steamcommunity.com/id/gabelogannewell/",
+        "avatar": "https://avatars.steamstatic.com/c5d56249ee5d28a07db4ac9f7f60af961fab5426.jpg",
+        "personastate": 0,
+        "realname": "Gabe Newell",
+        "primaryclanid": "103582791429521412",
+        "timecreated": 1063407589,
+        "personastateflags": 0,
+        "loccountrycode": "US",
+        "locstatecode": "WA"
+      }
+    ]
+  }
+}
