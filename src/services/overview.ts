@@ -225,6 +225,8 @@ export async function getOverviewWith(
           matchesLow: s.matchesLow,
           at2yLow: s.at2yLow,
           historyFrom: s.historyFrom,
+          currentSince: s.currentSince,
+          currentUntil: s.currentUntil,
           historyPartial: s.historyPartial,
         }
       : null;

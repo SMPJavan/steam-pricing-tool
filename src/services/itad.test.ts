@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { updateItem } from "@/db/dynamo";
+import { putItem, updateItem } from "@/db/dynamo";
 import { createTestDb, resetDb, type TestDb } from "@/db/testing";
 import type { ItadPriceEvent } from "@/domain/types";
 import { insertItadEvents, loadSteamSummaries } from "./itad";
@@ -104,5 +104,38 @@ describe("loadSteamSummaries history coverage", () => {
     await current("nohist", 15, 75);
     const m = await loadSteamSummaries(t.db, ["nohist"], "GB", NOW, new Map([["nohist", "2020-01-01"]]));
     expect(m.get("nohist")).toMatchObject({ historyFrom: null, historyPartial: false, atLow: false });
+  });
+});
+
+describe("loadSteamSummaries current price dates", () => {
+  const snapshot = (appid: number, checkedAt: string, saleEndsAt: string | null, events: [string, number, number, number][]) =>
+    putItem(t.db, "steam_prices", { pk: `${appid}#GB`, checkedAt, observed: true, saleEndsAt, currency: "GBP", events });
+
+  it("since = first event of the trailing run at the current price; until = Steam's sale end", async () => {
+    await insertItadEvents(t.db, "s", "GB", [
+      ev("2026-01-01T00:00:00Z", 60),
+      ev("2026-12-01T00:00:00Z", 30),
+      ev("2026-12-05T00:00:00Z", 30), // same price again: still part of the run
+    ]);
+    await snapshot(1, "2026-12-14T00:00:00Z", "2026-12-20T00:00:00Z", []);
+    const s = (await loadSteamSummaries(t.db, ["s"], "GB", NOW, new Map(), new Map([["s", [1]]]))).get("s")!;
+    expect(s).toMatchObject({ current: 30, currentSince: "2026-12-01T00:00:00.000Z", currentUntil: "2026-12-20T00:00:00.000Z" });
+  });
+
+  it("no end date at the regular price; since unknown when the history's latest price isn't the current one", async () => {
+    await insertItadEvents(t.db, "r", "GB", [ev("2026-01-01T00:00:00Z", 60)]);
+    await current("r", 60, 0);
+    await insertItadEvents(t.db, "x", "GB", [ev("2026-01-01T00:00:00Z", 60)]);
+    await current("x", 20, 67);
+    const m = await loadSteamSummaries(t.db, ["r", "x"], "GB", NOW);
+    expect(m.get("r")).toMatchObject({ currentSince: "2026-01-01T00:00:00.000Z", currentUntil: null });
+    expect(m.get("x")).toMatchObject({ current: 20, currentSince: null, currentUntil: null });
+  });
+
+  it("a sale that has ended: back to regular since the sale's end", async () => {
+    await insertItadEvents(t.db, "e", "GB", [ev("2026-01-01T00:00:00Z", 60), ev("2026-12-01T00:00:00Z", 30)]);
+    await snapshot(2, "2026-12-05T00:00:00Z", "2026-12-10T00:00:00Z", []);
+    const s = (await loadSteamSummaries(t.db, ["e"], "GB", NOW, new Map(), new Map([["e", [2]]]))).get("e")!;
+    expect(s).toMatchObject({ current: 60, cut: 0, currentSince: "2026-12-10T00:00:00.000Z", currentUntil: null });
   });
 });

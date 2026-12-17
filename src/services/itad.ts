@@ -225,6 +225,10 @@ export interface SteamPriceSummary {
   at2yLow: boolean;
   /** First Steam history event (ITAD or our snapshots, ISO), null when no history is cached. */
   historyFrom: string | null;
+  /** When the current price took effect (ISO): start of the history's trailing run at that price; null when unknown. */
+  currentSince: string | null;
+  /** When the current discount ends (ISO), per Steam at our last check; null when not on sale or unknown. */
+  currentUntil: string | null;
   /** History exists but starts more than HISTORY_GRACE_MS after release (release unknown: assumed complete). */
   historyPartial: boolean;
 }
@@ -275,6 +279,8 @@ export async function loadSteamSummaries(
       sale_ends_at: date(check?.saleEndsAt),
       history_from: ev[0] ? new Date(ev[0][0]) : null,
       prices_desc: ev.map((e) => e[1]).reverse(),
+      events: ev,
+      since: null as Date | null,
       low: prices.length ? Math.min(...prices) : null,
       low2y: prices2y.length ? Math.min(...prices2y) : null,
     };
@@ -293,6 +299,14 @@ export async function loadSteamSummaries(
     if (ends && ends <= now && asOf && asOf < ends && r.price != null && (r.cut ?? 0) > 0) {
       r.price = r.regular;
       r.cut = 0;
+      r.since = ends;
+    }
+    // Events are change points: the current price started at the first event of the trailing run at that price.
+    // Unknown when the history's latest price isn't the current one (e.g. ITAD's current is newer than its log).
+    if (!r.since && r.price != null) {
+      let i = r.events.length;
+      for (let p = r.events[i - 1]?.[1]; p != null && cents(p) === cents(r.price); p = r.events[i - 1]?.[1]) i--;
+      if (i < r.events.length) r.since = new Date(r.events[i]![0]);
     }
   }
   const out = new Map<string, SteamPriceSummary>();
@@ -325,6 +339,8 @@ export async function loadSteamSummaries(
       matchesLow: coversAllTime && onSale && prev != null && cents(r.price!) === cents(prev),
       at2yLow: covers2y && onSale && r.price! <= low2y!,
       historyFrom: from ? from.toISOString() : null,
+      currentSince: r.since ? r.since.toISOString() : null,
+      currentUntil: onSale && r.sale_ends_at && r.sale_ends_at > now ? r.sale_ends_at.toISOString() : null,
       historyPartial: from != null && !coversAllTime,
     });
   }

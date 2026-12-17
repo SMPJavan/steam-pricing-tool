@@ -276,6 +276,13 @@ const links = (appid: number) => ({
   steamdb: `https://steamdb.info/app/${appid}/`,
 });
 
+/** Start of the trailing run of events at the current price (events are change points). */
+function sinceOf(events: { t: string; price: number | null }[], current: number | null): string | null {
+  let i = events.length;
+  while (current != null && i > 0 && events[i - 1]!.price != null && cents(events[i - 1]!.price!) === cents(current)) i--;
+  return events[i]?.t ?? null;
+}
+
 function mockSteamPrices(
   events: SeriesEvent[],
   current: number | null,
@@ -303,6 +310,8 @@ function mockSteamPrices(
     matchesLow: !history.partial && onSale && prev != null && cents(current) === cents(prev),
     at2yLow: onSale && low2y != null && current <= low2y && (!history.from || Date.parse(history.from) <= since + 30 * DAY),
     historyFrom: history.from,
+    currentSince: sinceOf(events, current),
+    currentUntil: onSale ? new Date(now + 5 * DAY).toISOString() : null,
     historyPartial: history.partial,
   };
 }
@@ -376,7 +385,7 @@ export async function getOverview(steamId: string, region: Region, opts?: { refr
       state: g.state,
       steam:
         g.state === "free"
-          ? { current: 0, regular: 0, cut: 0, low: 0, low2y: 0, atLow: false, matchesLow: false, at2yLow: false, historyFrom: null, historyPartial: false }
+          ? { current: 0, regular: 0, cut: 0, low: 0, low2y: 0, atLow: false, matchesLow: false, at2yLow: false, historyFrom: null, currentSince: null, currentUntil: null, historyPartial: false }
           : steamS
             ? mockSteamPrices(steamS.events, steamCurrent, steamRegular, steamCut, steamS.low?.price ?? null, now, steamHistory)
             : null,

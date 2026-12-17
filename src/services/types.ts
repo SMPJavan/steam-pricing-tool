@@ -28,6 +28,10 @@ export interface OverviewRow {
     at2yLow: boolean;
     /** First ITAD Steam history event (ISO), null when no history is cached. */
     historyFrom: string | null;
+    /** When the current Steam price took effect (ISO); null when unknown. */
+    currentSince: string | null;
+    /** When the current Steam discount ends (ISO); null when not on sale or unknown. */
+    currentUntil: string | null;
     /** ITAD history starts well after release, so earlier (possibly lower) prices are unknown. */
     historyPartial: boolean;
   } | null;

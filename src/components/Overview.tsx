@@ -11,7 +11,17 @@ import { apiFetch } from "@/lib/api-client";
 
 const POLL_MS = 3000;
 
-type SortKey = "priority" | "name" | "review" | "steam" | "reseller" | "steamLow" | "resellerLow" | "match";
+type SortKey =
+  | "priority"
+  | "name"
+  | "review"
+  | "steam"
+  | "steamSince"
+  | "steamUntil"
+  | "reseller"
+  | "steamLow"
+  | "resellerLow"
+  | "match";
 type SortDir = "asc" | "desc";
 
 const sortValue: Record<SortKey, (r: OverviewRow) => number | string | null> = {
@@ -19,6 +29,8 @@ const sortValue: Record<SortKey, (r: OverviewRow) => number | string | null> = {
   name: (r) => r.name.toLowerCase(),
   review: (r) => r.review?.percent ?? null,
   steam: (r) => (r.state === "free" ? 0 : (r.steam?.current ?? null)),
+  steamSince: (r) => r.steam?.currentSince ?? null,
+  steamUntil: (r) => r.steam?.currentUntil ?? null,
   reseller: (r) => r.reseller?.current ?? null,
   steamLow: (r) => (r.state === "free" ? 0 : (r.steam?.low ?? null)),
   resellerLow: (r) => r.reseller?.low ?? null,
@@ -127,7 +139,18 @@ interface FilterParams {
   sort: { key: SortKey; dir: SortDir };
 }
 
-const SORT_KEYS: SortKey[] = ["priority", "name", "review", "steam", "reseller", "steamLow", "resellerLow", "match"];
+const SORT_KEYS: SortKey[] = [
+  "priority",
+  "name",
+  "review",
+  "steam",
+  "steamSince",
+  "steamUntil",
+  "reseller",
+  "steamLow",
+  "resellerLow",
+  "match",
+];
 const DEFAULT_SORT = { key: "priority" as SortKey, dir: "asc" as SortDir };
 const FLAGS = ["sale", "cheaper", "steamCheaper", "beats", "atl", "mlow", "low2y"] as const;
 
@@ -501,6 +524,8 @@ export default function Overview({ steamId, initialQuery = "" }: { steamId: stri
               {sortHeader("name", "Game")}
               {sortHeader("review", "Reviews")}
               {sortHeader("steam", "Steam", true)}
+              {sortHeader("steamSince", "Price since")}
+              {sortHeader("steamUntil", "Sale ends")}
               {sortHeader("reseller", "Cheapest reseller", true)}
               {sortHeader("steamLow", "Steam low", true)}
               {sortHeader("resellerLow", "Reseller low", true)}
@@ -510,7 +535,7 @@ export default function Overview({ steamId, initialQuery = "" }: { steamId: stri
           <tbody>
             {rows.length === 0 && (
               <tr>
-                <td colSpan={7} className="muted">
+                <td colSpan={9} className="muted">
                   {data.rows.length === 0 ? "Your wishlist is empty." : "No games match the filters."}
                 </td>
               </tr>
@@ -593,6 +618,8 @@ function Row({
       <td className="num">
         <SteamCell row={r} price={price} />
       </td>
+      <td>{r.state === "priced" && r.steam?.currentSince ? formatDate(r.steam.currentSince) : "—"}</td>
+      <td>{r.state === "priced" && r.steam?.currentUntil ? formatDate(r.steam.currentUntil) : "—"}</td>
       <td className="num">
         <ResellerCell row={r} price={price} />
       </td>

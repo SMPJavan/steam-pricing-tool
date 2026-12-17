@@ -194,7 +194,7 @@ describe("getOverview", () => {
       review: { label: "Very Positive", percent: 93, count: 843490 },
       steam: {
         current: 40, regular: 50, cut: 20, low: 20, low2y: 20, atLow: false, matchesLow: false, at2yLow: false,
-        historyFrom: "2025-01-01T00:00:00.000Z", historyPartial: false,
+        historyFrom: "2025-01-01T00:00:00.000Z", currentSince: "2026-12-15T12:00:00.000Z", currentUntil: null, historyPartial: false,
       },
       reseller: { current: 25, shopName: "Loaded", low: 25, atLow: true, matchesLow: false, at2yLow: true }, // was 30
       savingPct: 37.5,
