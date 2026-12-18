@@ -86,13 +86,10 @@ const LOW_TITLES: Record<LowKind, (where: string) => string> = {
   "2y": (where) => `Lowest price ${where} in the last 2 years`,
 };
 
-/** Matching low: when the price was last at that low, e.g. "; last seen 11 Aug – 18 Aug 2025". */
-function lastSeenNote(kind: LowKind, lows: Lows): string {
+/** Tooltip: a matching low shows when that price was last seen (it ended when the next change came). */
+function lowTitle(kind: LowKind, lows: Lows, where: string): string {
   const seen = kind === "match" ? lows?.matchedLowSeen : null;
-  if (!seen) return "";
-  const from = formatDate(seen.from);
-  const to = formatDate(seen.to);
-  return from === to ? `; last seen ${from}` : `; last seen ${from} – ${to}`;
+  return seen ? `Last seen: ${formatDate(seen.to)}` : LOW_TITLES[kind](where);
 }
 
 function LowTag({ lows, where }: { lows: Lows; where: string }) {
@@ -100,7 +97,7 @@ function LowTag({ lows, where }: { lows: Lows; where: string }) {
   if (!kind) return null;
   return (
     <span className="sub">
-      <span className={`badge ${LOW_CLASSES[kind]}`} title={LOW_TITLES[kind](where) + lastSeenNote(kind, lows)}>
+      <span className={`badge ${LOW_CLASSES[kind]}`} title={lowTitle(kind, lows, where)}>
         {LOW_LABELS[kind]}
       </span>
     </span>
