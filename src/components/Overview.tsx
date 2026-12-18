@@ -65,7 +65,10 @@ function inPriceRange(r: OverviewRow, minText: string, maxText: string): boolean
  * Reseller data still loading or failed doesn't count.
  */
 type LowKind = "atl" | "match" | "2y";
-type Lows = { atLow: boolean; matchesLow: boolean; at2yLow: boolean } | null | undefined;
+type Lows =
+  | { atLow: boolean; matchesLow: boolean; matchedLowSeen?: { from: string; to: string } | null; at2yLow: boolean }
+  | null
+  | undefined;
 
 /** Which low tag a price gets: one per price, most notable first. */
 function lowKindOf(s: Lows): LowKind | null {
@@ -83,12 +86,21 @@ const LOW_TITLES: Record<LowKind, (where: string) => string> = {
   "2y": (where) => `Lowest price ${where} in the last 2 years`,
 };
 
+/** Matching low: when the price was last at that low, e.g. "; last seen 11 Aug – 18 Aug 2025". */
+function lastSeenNote(kind: LowKind, lows: Lows): string {
+  const seen = kind === "match" ? lows?.matchedLowSeen : null;
+  if (!seen) return "";
+  const from = formatDate(seen.from);
+  const to = formatDate(seen.to);
+  return from === to ? `; last seen ${from}` : `; last seen ${from} – ${to}`;
+}
+
 function LowTag({ lows, where }: { lows: Lows; where: string }) {
   const kind = lowKindOf(lows);
   if (!kind) return null;
   return (
     <span className="sub">
-      <span className={`badge ${LOW_CLASSES[kind]}`} title={LOW_TITLES[kind](where)}>
+      <span className={`badge ${LOW_CLASSES[kind]}`} title={LOW_TITLES[kind](where) + lastSeenNote(kind, lows)}>
         {LOW_LABELS[kind]}
       </span>
     </span>

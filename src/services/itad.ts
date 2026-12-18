@@ -1,6 +1,6 @@
 // ITAD caching: appid -> ITAD id, current prices, price history, game info (release date).
 import { batchGet, batchPut, date, getItem, gz, iso, putItem, ungz, updateItem, type Db, type Item } from "@/db/dynamo";
-import { cents, previousLow } from "@/domain/series";
+import { cents, lastPeriodAt, previousLow, type PricePeriod } from "@/domain/series";
 import { ITAD_STEAM_SHOP_ID, type ItadPriceEvent } from "@/domain/types";
 import type { ServiceDeps } from "./deps";
 import {
@@ -222,6 +222,8 @@ export interface SteamPriceSummary {
    */
   atLow: boolean;
   matchesLow: boolean;
+  /** With matchesLow: when Steam was last at that low. */
+  matchedLowSeen?: PricePeriod | null;
   at2yLow: boolean;
   /** First Steam history event (ITAD or our snapshots, ISO), null when no history is cached. */
   historyFrom: string | null;
@@ -337,6 +339,9 @@ export async function loadSteamSummaries(
       low2y,
       atLow: coversAllTime && onSale && (prev == null || cents(r.price!) < cents(prev)),
       matchesLow: coversAllTime && onSale && prev != null && cents(r.price!) === cents(prev),
+      ...(coversAllTime && onSale && prev != null && cents(r.price!) === cents(prev)
+        ? { matchedLowSeen: lastPeriodAt(r.events.map((e) => ({ t: e[0], price: e[1] })), r.price!) }
+        : {}),
       at2yLow: covers2y && onSale && r.price! <= low2y!,
       historyFrom: from ? from.toISOString() : null,
       currentSince: r.since ? r.since.toISOString() : null,

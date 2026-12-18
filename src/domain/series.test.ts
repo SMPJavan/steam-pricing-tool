@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { parseHistory } from "@/sources/aks";
 import { compatibleKeyRegionIds } from "./regions";
-import { buildResellerSeries, historicalLow, itadEventsToSeries, previousLow, priceAt, seriesLowFlags } from "./series";
+import { buildResellerSeries, historicalLow, itadEventsToSeries, lastPeriodAt, previousLow, priceAt, seriesLowFlags } from "./series";
 import type { AksHistory, AksRecord, ItadPriceEvent } from "./types";
 
 const rec = (p: Partial<AksRecord> & Pick<AksRecord, "price" | "start" | "end">): AksRecord => ({
@@ -243,7 +243,10 @@ describe("seriesLowFlags", () => {
 
   it("new low, matching low, 2-year low, none", () => {
     expect(seriesLowFlags([ev("2026-01-01", 20), ev("2026-06-01", 30), ev("2026-12-01", 15)], now)).toEqual(flags(true, false, true));
-    expect(seriesLowFlags([ev("2026-01-01", 20), ev("2026-06-01", 30), ev("2026-12-01", 20)], now)).toEqual(flags(false, true, true));
+    expect(seriesLowFlags([ev("2026-01-01", 20), ev("2026-06-01", 30), ev("2026-12-01", 20)], now)).toEqual({
+      ...flags(false, true, true),
+      matchedLowSeen: { from: "2026-01-01T00:00:00.000Z", to: "2026-06-01T00:00:00.000Z" },
+    });
     // 10 was 3 years ago; the 2-year window opens at 25 (in effect since 2024-01-01) and goes no lower than 22.
     const old = [ev("2023-06-01", 10), ev("2024-01-01", 25), ev("2026-06-01", 22)];
     expect(seriesLowFlags([...old, ev("2026-12-01", 22.0)], now)).toEqual(flags(false, false, true)); // ties 2-year low
@@ -261,6 +264,32 @@ describe("seriesLowFlags", () => {
   });
 
   it("an unlisted gap counts as earlier history, not as a price", () => {
-    expect(seriesLowFlags([ev("2026-01-01", 20), ev("2026-03-01", null), ev("2026-12-01", 20)], now)).toEqual(flags(false, true, true));
+    expect(seriesLowFlags([ev("2026-01-01", 20), ev("2026-03-01", null), ev("2026-12-01", 20)], now)).toEqual({
+      ...flags(false, true, true),
+      matchedLowSeen: { from: "2026-01-01T00:00:00.000Z", to: "2026-03-01T00:00:00.000Z" },
+    });
+  });
+});
+
+describe("lastPeriodAt", () => {
+  const e = (t: string, price: number | null) => ({ t: `2026-${t}T00:00:00Z`, price });
+
+  it("finds the latest earlier run at the price, skipping the current run", () => {
+    const events = [e("01-01", 10), e("01-05", 20), e("02-01", 10), e("02-03", 10), e("02-10", 20), e("03-01", 10)];
+    expect(lastPeriodAt(events, 10)).toEqual({ from: "2026-02-01T00:00:00Z", to: "2026-02-10T00:00:00Z" });
+  });
+
+  it("null when the price was never seen before the current run", () => {
+    expect(lastPeriodAt([e("01-01", 20), e("02-01", 10)], 10)).toBeNull();
+    expect(lastPeriodAt([], 10)).toBeNull();
+  });
+
+  it("seriesLowFlags reports the period with a matching low only", () => {
+    const now = new Date("2026-04-01T00:00:00Z");
+    expect(seriesLowFlags([e("01-01", 10), e("01-05", 20), e("03-01", 10)], now)).toMatchObject({
+      matchesLow: true,
+      matchedLowSeen: { from: "2026-01-01T00:00:00Z", to: "2026-01-05T00:00:00Z" },
+    });
+    expect(seriesLowFlags([e("01-01", 10), e("03-01", 5)], now)).not.toHaveProperty("matchedLowSeen");
   });
 });

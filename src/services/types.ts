@@ -1,5 +1,6 @@
 // DTOs returned by the service layer to API routes / UI.
 
+import type { PricePeriod } from "@/domain/series";
 import type { GameMatch, PriceSeries, Region, SteamReview } from "@/domain/types";
 
 export type RowState = "priced" | "free" | "unreleased" | "no_data";
@@ -25,6 +26,8 @@ export interface OverviewRow {
     /** On sale and at (or below) the all-time / 2-year low; false until history is cached. */
     atLow: boolean;
     matchesLow: boolean;
+    /** With matchesLow: when Steam was last at that low. */
+    matchedLowSeen?: PricePeriod | null;
     at2yLow: boolean;
     /** First ITAD Steam history event (ISO), null when no history is cached. */
     historyFrom: string | null;
@@ -42,6 +45,8 @@ export interface OverviewRow {
     /** Current price vs the reseller's own history (see seriesLowFlags). */
     atLow: boolean;
     matchesLow: boolean;
+    /** With matchesLow: when the reseller was last at that low. */
+    matchedLowSeen?: PricePeriod | null;
     at2yLow: boolean;
   } | null;
   /** (steam.current - reseller.current) / steam.current * 100, or null. */

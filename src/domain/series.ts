@@ -136,11 +136,35 @@ export function previousLow(pricesNewestFirst: (number | null)[], current: numbe
   return min;
 }
 
+/** The most recent earlier period at a price (ISO start, and the next change's time as its end). */
+export interface PricePeriod {
+  from: string;
+  to: string;
+}
+
+/**
+ * Last time the price stood at `price` before the current price period (the trailing run at `price`, if any, is
+ * skipped). Events are change points, ascending; null when the price was never seen earlier.
+ */
+export function lastPeriodAt(eventsAsc: SeriesEvent[], price: number): PricePeriod | null {
+  const at = (i: number) => eventsAsc[i]?.price != null && cents(eventsAsc[i]!.price!) === cents(price);
+  let k = eventsAsc.length;
+  while (k > 0 && at(k - 1)) k--;
+  let j = k - 1;
+  while (j >= 0 && !at(j)) j--;
+  if (j < 0) return null;
+  let start = j;
+  while (start > 0 && at(start - 1)) start--;
+  return { from: eventsAsc[start]!.t, to: eventsAsc[j + 1]!.t };
+}
+
 export interface LowFlags {
   /** Cheaper than ever before. */
   atLow: boolean;
   /** Equal to the previous all-time low. */
   matchesLow: boolean;
+  /** With matchesLow: when the price was last at that low. */
+  matchedLowSeen?: PricePeriod | null;
   /** At (or below) the lowest price of the last 2 years. */
   at2yLow: boolean;
 }
@@ -168,9 +192,11 @@ export function seriesLowFlags(events: SeriesEvent[], now: Date): LowFlags {
   const startIdx = earlier.findIndex((e) => Date.parse(e.t) >= since);
   const inWindow = startIdx === -1 ? earlier.slice(-1) : earlier.slice(Math.max(0, startIdx - 1));
   const prev2y = minPrice(inWindow);
+  const matchesLow = cents(current) === cents(prev);
   return {
     atLow: cents(current) < cents(prev),
-    matchesLow: cents(current) === cents(prev),
+    matchesLow,
+    ...(matchesLow ? { matchedLowSeen: lastPeriodAt(past, current) } : {}),
     at2yLow: prev2y != null && cents(current) <= cents(prev2y),
   };
 }

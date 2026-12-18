@@ -25,6 +25,7 @@ vi.mock("@/domain/series", async (importOriginal) => ({
   cents: (await importOriginal<typeof import("@/domain/series")>()).cents,
   previousLow: (await importOriginal<typeof import("@/domain/series")>()).previousLow,
   seriesLowFlags: (await importOriginal<typeof import("@/domain/series")>()).seriesLowFlags,
+  lastPeriodAt: (await importOriginal<typeof import("@/domain/series")>()).lastPeriodAt,
   buildResellerSeries: (h: AksHistory, o: { merchantId: number; editionIds: Set<string>; compatibleRegionIds: Set<string>; label: string }) => {
     const recs = h.records
       .filter((r) => r.merchantId === o.merchantId && o.editionIds.has(r.editionId) && o.compatibleRegionIds.has(r.regionId))

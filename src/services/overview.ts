@@ -204,8 +204,10 @@ export async function getOverviewWith(
 
     let reseller: OverviewRow["reseller"] = null;
     if (cached && !app?.isFree) {
-      const { series, current, low, atLow, matchesLow, at2yLow } = resellerSummary(cached.history, region, now);
-      if (current != null || low != null) reseller = { current, shopName: series.label, low, atLow, matchesLow, at2yLow };
+      const { series, current, low, atLow, matchesLow, matchedLowSeen, at2yLow } = resellerSummary(cached.history, region, now);
+      if (current != null || low != null) {
+        reseller = { current, shopName: series.label, low, atLow, matchesLow, matchedLowSeen, at2yLow };
+      }
     }
 
     let resellerStatus: ResellerStatus;
@@ -223,6 +225,7 @@ export async function getOverviewWith(
           low2y: s.low2y,
           atLow: s.atLow,
           matchesLow: s.matchesLow,
+          matchedLowSeen: s.matchedLowSeen,
           at2yLow: s.at2yLow,
           historyFrom: s.historyFrom,
           currentSince: s.currentSince,

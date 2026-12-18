@@ -139,3 +139,19 @@ describe("loadSteamSummaries current price dates", () => {
     expect(s).toMatchObject({ current: 60, cut: 0, currentSince: "2026-12-10T00:00:00.000Z", currentUntil: null });
   });
 });
+
+describe("loadSteamSummaries matching low", () => {
+  it("reports when Steam was last at the matched low", async () => {
+    await insertItadEvents(t.db, "m", "GB", [
+      ev("2025-01-01T00:00:00Z", 60),
+      ev("2025-06-01T00:00:00Z", 20),
+      ev("2025-06-08T00:00:00Z", 60),
+      ev("2026-12-10T00:00:00Z", 20),
+    ]);
+    await current("m", 20, 67);
+    expect((await loadSteamSummaries(t.db, ["m"], "GB", NOW)).get("m")).toMatchObject({
+      matchesLow: true,
+      matchedLowSeen: { from: "2025-06-01T00:00:00.000Z", to: "2025-06-08T00:00:00.000Z" },
+    });
+  });
+});
